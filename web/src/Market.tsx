@@ -244,7 +244,7 @@ export function MarketTab({ res, m }: { res: Result; m: Market }) {
       <h2 style={{ margin: '26px 0 12px' }}>Mutual funds, latest NAV</h2>
       <DataTable rows={mfRows} cols={mfCols} empty={m.loading ? 'Fetching NAVs…' : 'No mutual funds in this statement.'} />
       <p className="muted" style={{ fontSize: 12, margin: '8px 0 0' }}>
-        {mfRows.filter((r) => r.latest_nav != null).length} of {mfRows.length} funds matched on Yahoo Finance. Funds don&apos;t trade intraday: NAV is published once a day after market close, so each row shows its own NAV date. Day change compares with the previous NAV.
+        {mfRows.filter((r) => r.latest_nav != null).length} of {mfRows.length} funds matched via AMFI (Yahoo Finance fallback). Funds don&apos;t trade intraday: NAV is published once a day after market close, so each row shows its own NAV date. Day change compares with the previous NAV.
       </p>
 
       <h2 style={{ margin: '26px 0 12px' }}>Market &amp; holdings news</h2>

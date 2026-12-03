@@ -11,4 +11,5 @@ fastapi>=0.110
 uvicorn>=0.29
 python-multipart>=0.0.9
 yfinance>=0.2.50
+mftool>=3.4
 azure-storage-blob>=12.19

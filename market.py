@@ -1,6 +1,6 @@
-"""Yahoo Finance market-data layer (via yfinance). UI-agnostic, in-memory cached.
+"""Market-data layer (Yahoo Finance via yfinance; AMFI mutual fund NAVs via mftool).
 
-Yahoo data is unofficial and may be delayed ~15 min; treat it as indicative.
+UI-agnostic, in-memory cached. External market data is indicative.
 """
 
 from __future__ import annotations
@@ -8,8 +8,10 @@ from __future__ import annotations
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 
 import yfinance as yf
+from casparser_isin import MFISINDb
 
 INDICES = [
     ("^NSEI", "Nifty 50"),
@@ -111,6 +113,96 @@ def holdings_quotes(holdings: list[dict]) -> list[dict]:
 
 
 _mf_symbol_cache: dict[str, str | None] = {}
+_amfi_code_cache: dict[str, str | None] = {}
+_mf_tool_lock = threading.Lock()
+_mf_tool = None
+
+
+def _get_mftool():
+    """Lazily instantiate a shared Mftool client (downloads scheme codes once)."""
+    global _mf_tool
+    if _mf_tool is not None:
+        return _mf_tool
+    with _mf_tool_lock:
+        if _mf_tool is None:
+            from mftool import Mftool
+
+            _mf_tool = Mftool()
+    return _mf_tool
+
+
+def _resolve_amfi_code(isin: str) -> str | None:
+    """Map a mutual fund ISIN to its AMFI scheme code via casparser-isin."""
+    if isin in _amfi_code_cache:
+        return _amfi_code_cache[isin]
+    code = None
+    try:
+        with MFISINDb() as db:
+            rows = db.direct_isin_lookup(isin)
+            if rows:
+                raw = rows[0].get("amfi_code")
+                code = str(raw).strip() if raw else None
+    except Exception:
+        code = None
+    _amfi_code_cache[isin] = code
+    return code
+
+
+def _iso_amfi_date(date_str: str | None) -> str | None:
+    """Convert AMFI DD-MM-YYYY date strings to ISO YYYY-MM-DD."""
+    if not date_str:
+        return None
+    try:
+        return datetime.strptime(date_str.strip(), "%d-%m-%Y").date().isoformat()
+    except ValueError:
+        return date_str
+
+
+def _build_mf_payload(
+    isin: str,
+    symbol: str | None,
+    nav: float | None,
+    prev: float | None,
+    nav_date: str | None,
+) -> dict:
+    return {
+        "isin": isin,
+        "symbol": symbol,
+        "nav": nav,
+        "prev_nav": prev,
+        "nav_date": nav_date,
+        "change": (nav - prev) if nav is not None and prev else None,
+        "change_pct": ((nav / prev - 1) * 100) if nav is not None and prev else None,
+    }
+
+
+def _mf_nav_amfi(isin: str) -> dict | None:
+    """Fetch latest and previous end-of-day NAV from AMFI via mftool."""
+    code = _resolve_amfi_code(isin)
+    if not code:
+        return None
+    try:
+        hist = _get_mftool().get_scheme_historical_nav(code, as_Dataframe=False)
+    except Exception:
+        return None
+    if not isinstance(hist, dict):
+        return None
+    data = hist.get("data")
+    if not isinstance(data, list) or not data:
+        return None
+    valid = [(row, _f(row.get("nav"))) for row in data if isinstance(row, dict)]
+    valid = [(row, val) for row, val in valid if val is not None]
+    if not valid:
+        return None
+    latest_row, nav = valid[0]
+    prev = valid[1][1] if len(valid) > 1 else None
+    return _build_mf_payload(
+        isin,
+        f"AMFI:{code}",
+        nav,
+        prev,
+        _iso_amfi_date(latest_row.get("date")),
+    )
 
 
 def resolve_mf_symbol(isin: str) -> str | None:
@@ -128,31 +220,32 @@ def resolve_mf_symbol(isin: str) -> str | None:
     return sym
 
 
+def _mf_nav_yahoo(isin: str) -> dict:
+    """Fallback: fetch latest and previous end-of-day NAV from Yahoo Finance."""
+    out = {"isin": isin, "symbol": None, "nav": None}
+    sym = resolve_mf_symbol(isin)
+    if not sym:
+        return out
+    out["symbol"] = sym
+    try:
+        closes = yf.Ticker(sym).history(period="10d")["Close"].dropna()
+    except Exception:
+        return out
+    if closes.empty:
+        return out
+    nav = _f(closes.iloc[-1])
+    prev = _f(closes.iloc[-2]) if len(closes) > 1 else None
+    return _build_mf_payload(isin, sym, nav, prev, closes.index[-1].date().isoformat())
+
+
 def _mf_nav(isin: str) -> dict:
-    """Latest and previous end-of-day NAV for one fund, with the NAV's own date."""
+    """Latest and previous end-of-day NAV for one fund (AMFI primary, Yahoo fallback)."""
 
     def load():
-        out = {"isin": isin, "symbol": None, "nav": None}
-        sym = resolve_mf_symbol(isin)
-        if not sym:
-            return out
-        out["symbol"] = sym
-        try:
-            closes = yf.Ticker(sym).history(period="10d")["Close"].dropna()
-        except Exception:
-            return out
-        if closes.empty:
-            return out
-        nav = _f(closes.iloc[-1])
-        prev = _f(closes.iloc[-2]) if len(closes) > 1 else None
-        out.update(
-            nav=nav,
-            prev_nav=prev,
-            nav_date=closes.index[-1].date().isoformat(),
-            change=(nav - prev) if nav is not None and prev else None,
-            change_pct=((nav / prev - 1) * 100) if nav is not None and prev else None,
-        )
-        return out
+        amfi_res = _mf_nav_amfi(isin)
+        if amfi_res and amfi_res.get("nav") is not None:
+            return amfi_res
+        return _mf_nav_yahoo(isin)
 
     # NAVs change once a day, so cache for an hour (misses are retried sooner)
     res = _cached(f"mf:{isin}", 3600, load)

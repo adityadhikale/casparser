@@ -58,7 +58,7 @@ casparser/
 ├── data/                   # Equity Portfolio Advisory.xlsx (advisory model)
 ├── service.py              # PDF parse service (UI-agnostic, used by API)
 ├── consolidate.py          # Merges several members' statements into one family view
-├── market.py               # Yahoo Finance market data layer (stocks, indices, mutual fund NAVs)
+├── market.py               # Market data layer (Yahoo Finance stocks/indices; AMFI/mftool MF NAVs with Yahoo fallback)
 ├── excel_exporter.py       # Multi-tab Excel and formatted CSV builder
 ├── run_parser.py           # CLI batch / single-file runner
 ├── run_web.bat             # Windows one-click launcher for the web app
@@ -78,7 +78,7 @@ A modern full-stack web dashboard that parses CAS statements in real-time, cross
 - **Family Consolidation**: Upload up to 10 CAS PDFs at once (one per family member, each with its own password) to get one consolidated portfolio. Holdings with the same ISIN are merged into one line, and an Owner column plus a Family / member selector lets you switch between the combined view and each person. Combined Excel/CSV/JSON exports carry an Owner column. The app warns when statements cover different periods or share a PAN, and rejects identical files. A single PDF works exactly as before.
 - **Equity Advisory Matching**: Instant BUY, ADD, HOLD, TRIM, SELL, and Not Covered badge matching by ISIN, ticker, and company name.
 - **Live Market Feed**: Real-time indicative market strip (Nifty 50, Sensex, Bank Nifty, India VIX, USD/INR, Gold, Brent) with 1-month sparklines, today's P&L, day change %, and 52-week ranges via Yahoo Finance.
-- **Mutual Fund NAVs**: Latest end-of-day NAV, NAV date, day change and current value for each fund, matched by ISIN on Yahoo Finance. Shown in the Live market tab and as extra columns in the Mutual funds tab. Funds do not trade intraday, so these are daily NAVs, not live prices; each row shows its own NAV date.
+- **Mutual Fund NAVs**: Latest end-of-day NAV, NAV date, day change and current value for each fund, fetched primarily from AMFI via `mftool` (ISIN mapped to AMFI scheme code via `casparser-isin`) with Yahoo Finance as fallback. Shown in the Live market tab and as extra columns in the Mutual funds tab. Funds do not trade intraday, so these are daily NAVs, not live prices; each row shows its own NAV date.
 - **Interactive Visualizations**: Asset allocation donut chart, advisory distribution bar chart, top holdings chart, and full export capabilities (formatted multi-tab Excel, CSV, JSON).
 
 ### Running Locally

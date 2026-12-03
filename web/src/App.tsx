@@ -413,7 +413,7 @@ function Dashboard({ res, onReset, owners, sel, onSel, warnings }: {
           <>
             <DataTable rows={withMfNav(res, m.mfNavs)} cols={mfCols} empty="No mutual fund holdings in this statement." />
             <p className="muted" style={{ fontSize: 12, margin: '8px 0 0' }}>
-              &ldquo;Stmt&rdquo; columns are as of the statement date. Latest NAV is end-of-day from Yahoo Finance; each row shows its own NAV date.
+              &ldquo;Stmt&rdquo; columns are as of the statement date. Latest NAV is end-of-day from AMFI (Yahoo Finance fallback); each row shows its own NAV date.
             </p>
           </>
         )}
