@@ -1,8 +1,8 @@
 # Stage 1: Build Frontend (Vite + React + Tailwind)
 FROM node:20-alpine AS frontend-builder
 WORKDIR /app/web
-COPY web/package.json ./
-RUN npm install
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
 COPY web/ ./
 RUN npm run build
 
