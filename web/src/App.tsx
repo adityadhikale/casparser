@@ -14,6 +14,7 @@ import { CountUp, ease } from './motion'
 import { b64ToBytes, compact, download, rupee, units } from './format'
 import type { FamilyResult, Result, Row } from './types'
 import { MarketStrip, MarketTab, dateFmt, navFmt, pct, signCls, signed, useMarket, withMfNav } from './Market'
+import { ReviewTab, emptyReview, type ReviewState } from './Review'
 
 const VIEWS = ['BUY', 'ADD', 'HOLD', 'TRIM', 'SELL', 'Not Covered']
 const VIEW_COLOR: Record<string, string> = {
@@ -160,6 +161,7 @@ export default function App() {
                 <Dashboard
                   res={res} onReset={reset}
                   owners={fam ? fam.members.map((m) => m.investor.name) : undefined}
+                  members={fam?.members}
                   sel={sel} onSel={setSel} warnings={fam?.warnings}
                 />
               </ErrorBoundary>
@@ -171,11 +173,12 @@ export default function App() {
   )
 }
 
-function Dashboard({ res, onReset, owners, sel, onSel, warnings }: {
+function Dashboard({ res, onReset, owners, members, sel, onSel, warnings }: {
   res: Result; onReset: () => void
-  owners?: string[]; sel: number; onSel: (i: number) => void; warnings?: string[]
+  owners?: string[]; members?: Result[]; sel: number; onSel: (i: number) => void; warnings?: string[]
 }) {
   const [tab, setTab] = useState('advisory')
+  const [review, setReview] = useState<ReviewState>(emptyReview)
   const m = useMarket(res)
   const [filter, setFilter] = useState('All')
   const t = res.totals
@@ -262,7 +265,7 @@ function Dashboard({ res, onReset, owners, sel, onSel, warnings }: {
   const save = (label: string, name: string, mime: string, data: BlobPart) => { toast.success(`${label} downloaded`); download(name, mime, data) }
   const tabs = [
     ['advisory', 'Equity advisory'], ['market', 'Live market'], ['demat', 'Demat'], ['mf', 'Mutual funds'],
-    ['txn', 'Transactions'], ['inv', 'Investor & summary'],
+    ['txn', 'Transactions'], ['inv', 'Investor & summary'], ['review', 'Portfolio review'],
   ]
 
   return (
@@ -408,6 +411,7 @@ function Dashboard({ res, onReset, owners, sel, onSel, warnings }: {
           </>
         )}
         {tab === 'market' && <MarketTab res={res} m={m} />}
+        {tab === 'review' && <ReviewTab res={res} members={members} sel={sel} state={review} setState={setReview} />}
         {tab === 'demat' && <DataTable rows={res.demat} cols={dematCols} empty="No demat holdings in this statement." />}
         {tab === 'mf' && (
           <>

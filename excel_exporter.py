@@ -297,6 +297,7 @@ def build_export_data(parsed: dict, pdf_path: Optional[Path] = None) -> dict:
                     "category": "equities",
                     "isin": eq.get("isin", ""),
                     "name": clean_excel_value(eq.get("name") or eq.get("symbol") or ""),
+                    "symbol": eq.get("symbol") or "",
                     "units": str(units),
                     "value": str(val),
                 }

@@ -291,3 +291,25 @@ h1, h2, .kpi .v { font-feature-settings: 'ss01'; }
 .breakdown-name { font-weight: 500; }
 .breakdown-count { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--subtle); font-weight: 600; }
 .breakdown-val { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; min-width: 90px; }
+
+/* Portfolio review tab */
+.review input:not([type='checkbox']), .review select { width: 100%; padding: 9px 12px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; }
+.review .price-in { width: 120px; padding: 6px 8px; text-align: right; font-variant-numeric: tabular-nums; }
+.review .price-in[aria-invalid='true'] { border-color: var(--sell); }
+.review .price-in:disabled { opacity: .4; }
+.review .small { font-size: 12px; }
+.review .exports .btn.primary { width: auto; padding: 9px 16px; }
+.review-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 20px 0 10px; }
+.review .warn-note { display: block; margin-top: 2px; font-size: 12px; color: var(--hold); }
+.review .warn-box { margin: 8px 0; padding: 8px 12px; border-radius: var(--radius); font-size: 13px; background: rgba(217,164,6,.12); border: 1px solid rgba(217,164,6,.45); }
+.review .problems { margin: 0 0 8px; padding-left: 18px; color: var(--sell); font-size: 13px; }
+.review .stages { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--subtle); }
+.review .stages li { display: inline-flex; align-items: center; gap: 6px; }
+.review .stages li.done { color: var(--buy); }
+.review .stages li.now { color: var(--text); font-weight: 600; }
+.review h3 { font-size: 13px; margin: 16px 0 6px; }
+.review .checks { margin: 0; padding-left: 18px; font-size: 13px; }
+.review .checks li { margin: 3px 0; }
+.review .checks li.fail > b { color: var(--sell); }
+.review .checks li.warn > b { color: var(--hold); }
+.review .sec { display: inline-block; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }

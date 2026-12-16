@@ -241,3 +241,64 @@ def test_in_memory_run_keeps_client_files_in_work_dir(tmp_path):
     assert raw[3][:6] == review.RAW_HEADER[:6] and raw[4][1] == RELIANCE
     # client name appears only under the work folder; the runs folder holds the shared snapshot only
     assert not any("Sample Client" in str(p) for p in runs.rglob("*"))
+
+
+# --------------------------------------------------------------------------- cost file
+def _xlsx_bytes(rows) -> bytes:
+    import io
+
+    wb = openpyxl.Workbook()
+    for r in rows:
+        wb.active.append(r)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def test_cost_file_broker_export_with_title_rows():
+    data = _xlsx_bytes(
+        [
+            ["Holdings statement as on 2026-11-30"],
+            [],
+            [
+                "Symbol",
+                "ISIN",
+                "Sector",
+                "Quantity Available",
+                "Quantity Long Term",
+                "Average Price",
+            ],
+            ["RELIANCE-EQ", RELIANCE, "Energy", 10, 10, "1,200.50"],
+            ["TCS", TCS, "IT", 5, 5, 0],  # no usable price: skipped, never filled in
+            ["", "", "", "", "", ""],
+        ]
+    )
+    out = review.read_cost_file("holdings.xlsx", data)
+    assert out["rows"] == [
+        {
+            "isin": RELIANCE,
+            "symbol": "RELIANCE",
+            "name": "",
+            "quantity": 10.0,
+            "average_price": 1200.5,
+        }
+    ]
+    assert out["skipped"] == 1
+
+
+def test_cost_file_csv_by_symbol_and_route(client):
+    c, _, _ = client
+    csv = b"Instrument,Qty.,Avg. cost\nTCS,5,3500\n"
+    r = c.post("/api/review/cost-file", files={"file": ("costs.csv", csv, "text/csv")})
+    assert r.status_code == 200, r.text
+    assert r.json()["rows"][0] | {"name": ""} == {
+        "isin": "",
+        "symbol": "TCS",
+        "name": "",
+        "quantity": 5.0,
+        "average_price": 3500.0,
+    }
+    bad = c.post("/api/review/cost-file", files={"file": ("x.csv", b"a,b\n1,2\n", "text/csv")})
+    assert bad.status_code == 422 and "no header row" in bad.json()["detail"]
+    pdf = c.post("/api/review/cost-file", files={"file": ("x.pdf", b"%PDF", "application/pdf")})
+    assert pdf.status_code == 422

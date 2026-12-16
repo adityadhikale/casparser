@@ -31,7 +31,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
@@ -304,3 +304,124 @@ def download(jid: str, name: str):
     if not path.is_file():
         raise HTTPException(404, "That file has expired. Run the review again.")
     return FileResponse(path, filename=name)
+
+
+# --------------------------------------------------------------------------- cost file
+MAX_COST_FILE = 10 * 1024 * 1024
+_QTY_EXACT = {"qty", "quantity", "quantity available", "total quantity", "net qty", "total qty"}
+_SYMBOL = {
+    "symbol",
+    "trading symbol",
+    "tradingsymbol",
+    "scrip",
+    "scrip code",
+    "scrip name",
+    "stock symbol",
+    "nse symbol",
+    "ticker",
+    "instrument",
+}
+
+
+def _hdr(v) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", str(v or "").lower()).strip()
+
+
+def _cost_columns(header: list) -> dict[str, int]:
+    """Column index per field, from one header row. Empty when this is not the header row."""
+    h = [_hdr(v) for v in header]
+    col: dict[str, int] = {}
+    for i, v in enumerate(h):
+        if not v:
+            continue
+        if "isin" in v.split() and "isin" not in col:
+            col["isin"] = i
+        elif v in _SYMBOL and "symbol" not in col:
+            col["symbol"] = i
+        elif ("avg" in v.split() or "average" in v.split()) and "average_price" not in col:
+            col["average_price"] = i
+        elif v in _QTY_EXACT and "quantity" not in col:
+            col["quantity"] = i
+        elif ("name" in v.split() or v in ("company", "security", "stock")) and "name" not in col:
+            col["name"] = i
+    if "quantity" not in col:  # e.g. 'Quantity Long Term' when there is no plain 'Quantity'
+        q = [i for i, v in enumerate(h) if v.startswith(("qty", "quantity"))]
+        if q:
+            col["quantity"] = q[0]
+    ok = "average_price" in col and ("isin" in col or "symbol" in col)
+    return col if ok else {}
+
+
+def _sheet_rows(name: str, data: bytes) -> list[list]:
+    import csv
+    import io
+
+    if name.lower().endswith(".csv"):
+        text = data.decode("utf-8-sig", errors="replace")
+        return [list(r) for r in csv.reader(io.StringIO(text))]
+    import openpyxl
+
+    wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    try:
+        for ws in wb.worksheets:  # the first sheet that has a recognisable header
+            rows = [list(r) for r in ws.iter_rows(values_only=True)]
+            if any(_cost_columns(r) for r in rows[:30]):
+                return rows
+        return []
+    finally:
+        wb.close()
+
+
+def read_cost_file(name: str, data: bytes) -> dict:
+    """A broker holdings / cost file -> {rows: [{isin, symbol, name, quantity, average_price}], ...}.
+    Rows without an average price above 0 are skipped and counted, never filled in."""
+    from crest.util import to_number
+
+    if not name.lower().endswith((".xlsx", ".xlsm", ".csv")):
+        raise PipelineError("Upload the cost file as .xlsx or .csv.")
+    try:
+        rows = _sheet_rows(name, data)
+    except Exception as exc:  # noqa: BLE001 - corrupt / not really that kind of file
+        raise PipelineError(f"{name} could not be read ({exc}).") from exc
+    head = next(((i, c) for i, r in enumerate(rows[:30]) if (c := _cost_columns(r))), None)
+    if head is None:
+        raise PipelineError(
+            f"{name}: no header row with an average price column and an ISIN or symbol column "
+            "was found in the first 30 rows."
+        )
+    start, col = head
+    out, skipped = [], 0
+
+    def get(r, k):
+        return r[col[k]] if k in col and col[k] < len(r) else None
+
+    for r in rows[start + 1 :]:
+        isin = str(get(r, "isin") or "").strip().upper()
+        sym = str(get(r, "symbol") or "").strip()
+        if not isin and not sym:
+            continue
+        price = to_number(get(r, "average_price"))
+        if price is None or price <= 0:
+            skipped += 1
+            continue
+        out.append(
+            {
+                "isin": isin if ISIN_RE.match(isin) else "",
+                "symbol": normalize_symbol(sym) if sym else "",
+                "name": str(get(r, "name") or "").strip(),
+                "quantity": to_number(get(r, "quantity")),
+                "average_price": price,
+            }
+        )
+    return {"file": name, "rows": out, "skipped": skipped, "columns": sorted(col)}
+
+
+@router.post("/cost-file")
+async def cost_file(file: UploadFile = File(...)):
+    data = await file.read(MAX_COST_FILE + 1)
+    if len(data) > MAX_COST_FILE:
+        raise HTTPException(413, "The cost file is larger than 10 MB.")
+    try:
+        return read_cost_file(Path(file.filename or "cost.xlsx").name, data)
+    except PipelineError as exc:
+        raise HTTPException(422, str(exc)) from exc
