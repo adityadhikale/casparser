@@ -279,6 +279,7 @@ def test_cost_file_broker_export_with_title_rows():
             "isin": RELIANCE,
             "symbol": "RELIANCE",
             "name": "",
+            "owner": "",
             "quantity": 10.0,
             "average_price": 1200.5,
         }
@@ -292,6 +293,7 @@ def test_cost_file_csv_by_symbol_and_route(client):
     r = c.post("/api/review/cost-file", files={"file": ("costs.csv", csv, "text/csv")})
     assert r.status_code == 200, r.text
     assert r.json()["rows"][0] | {"name": ""} == {
+        "owner": "",
         "isin": "",
         "symbol": "TCS",
         "name": "",
@@ -307,3 +309,71 @@ def test_cost_file_csv_by_symbol_and_route(client):
 def test_cost_file_with_cost_price_heading():
     out = review.read_cost_file("c.csv", b"ISIN,Qty,Cost Price\nINE002A01018,10,1210\n")
     assert out["rows"][0]["average_price"] == 1210.0
+
+
+def _fill_template(data: bytes, costs: dict[str, float]) -> bytes:
+    import io
+
+    import openpyxl
+
+    wb = openpyxl.load_workbook(io.BytesIO(data))
+    ws = wb.active
+    head = [c.value for c in ws[4]]
+    isin_c, cost_c = head.index("ISIN") + 1, head.index("Cost per share (₹)") + 1
+    for r in range(5, ws.max_row + 1):
+        isin = ws.cell(row=r, column=isin_c).value
+        if isin in costs:
+            ws.cell(row=r, column=cost_c, value=costs[isin])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def test_cost_template_round_trip():
+    rows = [
+        review.TemplateRow(isin="INE002A01018", symbol="RELIANCE", name="Reliance", quantity=10),
+        review.TemplateRow(isin="INE467B01029", symbol="TCS", name="TCS", quantity=5),
+    ]
+    data = _fill_template(review.build_cost_template("A Client", rows), {"INE002A01018": 1210.5})
+    out = review.read_cost_file("Cost per share - A Client.xlsx", data)
+    assert [(r["isin"], r["average_price"], r["quantity"]) for r in out["rows"]] == [
+        ("INE002A01018", 1210.5, 10)
+    ]
+    assert out["skipped"] == 1  # TCS left empty: skipped, never filled in
+    assert "owner" not in out["columns"]
+
+
+def test_cost_template_family_has_owner_column():
+    rows = [
+        review.TemplateRow(owner="Asha", isin="INE002A01018", symbol="RELIANCE", quantity=10),
+        review.TemplateRow(owner="Ravi", isin="INE002A01018", symbol="RELIANCE", quantity=4),
+    ]
+    data = review.build_cost_template("Family", rows)
+    import io
+
+    import openpyxl
+
+    ws = openpyxl.load_workbook(io.BytesIO(data)).active
+    ws.cell(row=5, column=6, value=1000)
+    ws.cell(row=6, column=6, value=1500)
+    buf = io.BytesIO()
+    ws.parent.save(buf)
+    out = review.read_cost_file("f.xlsx", buf.getvalue())
+    assert [(r["owner"], r["average_price"]) for r in out["rows"]] == [
+        ("Asha", 1000),
+        ("Ravi", 1500),
+    ]
+
+
+def test_cost_template_endpoint(client):
+    c, _, _ = client
+    r = c.post(
+        "/api/review/cost-template",
+        json={
+            "client": "A/Client",
+            "rows": [{"isin": "INE002A01018", "name": "Reliance", "quantity": 1}],
+        },
+    )
+    assert r.status_code == 200 and r.content[:2] == b"PK"
+    assert "Cost per share - AClient.xlsx" in r.headers["content-disposition"]
+    assert c.post("/api/review/cost-template", json={"rows": []}).status_code == 422

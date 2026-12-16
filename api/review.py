@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 REVIEW_ROOT = Path(__file__).resolve().parent.parent / "review"
@@ -343,6 +343,8 @@ def _cost_columns(header: list) -> dict[str, int]:
             "avg" in v.split() or "average" in v.split() or v in _COST
         ) and "average_price" not in col:
             col["average_price"] = i
+        elif v in ("owner", "member", "holder") and "owner" not in col:
+            col["owner"] = i
         elif v in _QTY_EXACT and "quantity" not in col:
             col["quantity"] = i
         elif ("name" in v.split() or v in ("company", "security", "stock")) and "name" not in col:
@@ -412,6 +414,7 @@ def read_cost_file(name: str, data: bytes) -> dict:
                 "isin": isin if ISIN_RE.match(isin) else "",
                 "symbol": normalize_symbol(sym) if sym else "",
                 "name": str(get(r, "name") or "").strip(),
+                "owner": str(get(r, "owner") or "").strip(),
                 "quantity": to_number(get(r, "quantity")),
                 "average_price": price,
             }
@@ -428,3 +431,80 @@ async def cost_file(file: UploadFile = File(...)):
         return read_cost_file(Path(file.filename or "cost.xlsx").name, data)
     except PipelineError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+# --------------------------------------------------------------------------- cost file template
+class TemplateRow(BaseModel):
+    owner: str = ""
+    isin: str = ""
+    symbol: str = ""
+    name: str = ""
+    quantity: float = 0
+
+
+class TemplateIn(BaseModel):
+    client: str = ""
+    rows: list[TemplateRow]
+
+
+def build_cost_template(client: str, rows: list[TemplateRow]) -> bytes:
+    """An .xlsx listing the statement's equity holdings with an empty Cost per share column, in the
+    layout read_cost_file reads back. The Owner column is there only for a family statement."""
+    import io
+
+    import openpyxl
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    family = len({r.owner for r in rows}) > 1
+    headers = (["Owner"] if family else []) + [
+        "ISIN",
+        "Symbol",
+        "Company Name",
+        "Quantity",
+        "Cost per share (₹)",
+    ]
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Cost per share"
+    ws["A1"] = f"Cost per share{f' · {client}' if client else ''}"
+    ws["A1"].font = Font(bold=True, size=13)
+    ws["A2"] = (
+        "Fill the yellow column with what was paid for one share on average (from the broker's "
+        "holdings or contract notes). Leave a cell empty if it is not known: nothing is guessed. "
+        "Do not change the other columns."
+    )
+    ws["A2"].font = Font(italic=True, color="595959")
+    head = 4
+    for c, h in enumerate(headers, 1):
+        cell = ws.cell(row=head, column=c, value=h)
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", start_color="1F3864")
+        cell.alignment = Alignment(horizontal="center")
+    fill = PatternFill("solid", start_color="FFF2CC")
+    for i, r in enumerate(rows, head + 1):
+        vals = ([r.owner] if family else []) + [r.isin, r.symbol, r.name, r.quantity]
+        for c, v in enumerate(vals, 1):
+            ws.cell(row=i, column=c, value=v)
+        ws.cell(row=i, column=len(vals)).number_format = "#,##0.###"
+        cost = ws.cell(row=i, column=len(vals) + 1)
+        cost.fill = fill
+        cost.number_format = "#,##0.00"
+    widths = ([22] if family else []) + [15, 14, 44, 12, 18]
+    for c, w in enumerate(widths, 1):
+        ws.column_dimensions[openpyxl.utils.get_column_letter(c)].width = w
+    ws.freeze_panes = ws.cell(row=head + 1, column=1)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+@router.post("/cost-template")
+def cost_template(body: TemplateIn):
+    if not body.rows:
+        raise HTTPException(422, "There are no equity holdings to put in the template.")
+    safe = re.sub(r"[^A-Za-z0-9 _-]+", "", body.client).strip() or "client"
+    return Response(
+        build_cost_template(body.client.strip(), body.rows),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="Cost per share - {safe}.xlsx"'},
+    )

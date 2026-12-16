@@ -127,6 +127,7 @@ export function ReviewTab({ res, members, sel, state, setState }: {
   const lastStatus = useRef(job?.status)
   const [starting, setStarting] = useState(false)
   const [costOwner, setCostOwner] = useState('')
+  const [tplBusy, setTplBusy] = useState(false)
   const [costBusy, setCostBusy] = useState(false)
   const costRef = useRef<HTMLInputElement>(null)
 
@@ -170,9 +171,28 @@ export function ReviewTab({ res, members, sel, state, setState }: {
   const setAll = (on: boolean) =>
     setState((s) => ({ ...s, excluded: { ...s.excluded, ...Object.fromEntries(rows.map((r) => [r.key, !on])) } }))
 
+  async function downloadTemplate() {
+    setTplBusy(true)
+    try {
+      const r = await fetch('/api/review/cost-template', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ client, rows: rows.map((x) => ({ owner: x.owner, isin: x.isin, symbol: x.symbol, name: x.name, quantity: x.quantity })) }),
+      })
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `Could not make the template (${r.status})`)
+      const url = URL.createObjectURL(await r.blob())
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `Cost per share - ${client.trim() || 'client'}.xlsx`
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not make the template.')
+    } finally { setTplBusy(false) }
+  }
+
   async function uploadCost(file: File) {
-    const owner = owners.length === 1 ? owners[0] : costOwner
-    if (!owner) { toast.error('Choose whose cost file this is first.'); return }
+    const picked = owners.length === 1 ? owners[0] : costOwner
     setCostBusy(true)
     try {
       const fd = new FormData()
@@ -180,14 +200,20 @@ export function ReviewTab({ res, members, sel, state, setState }: {
       const r = await fetch('/api/review/cost-file', { method: 'POST', body: fd })
       const body = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(body.detail || `Could not read the cost file (${r.status})`)
-      const fileRows: { isin: string; symbol: string; quantity: number | null; average_price: number }[] = body.rows
-      const byIsin = new Map(fileRows.filter((f) => f.isin).map((f) => [f.isin, f]))
-      const bySym = new Map(fileRows.filter((f) => f.symbol).map((f) => [normSym(f.symbol), f]))
+      const fileRows: { isin: string; symbol: string; owner?: string; quantity: number | null; average_price: number }[] = body.rows
+      // A file with an Owner column (the downloaded template, family view) says whose each row is;
+      // any other file belongs to the member chosen above.
+      const ownerCol = owners.length > 1 && fileRows.some((f) => f.owner && owners.includes(f.owner))
+      if (!ownerCol && !picked) throw new Error('Choose whose cost file this is first, or use the template, which has an Owner column.')
+      const fkey = (f: { owner?: string }) => (ownerCol ? f.owner ?? '' : '')
+      const byIsin = new Map(fileRows.filter((f) => f.isin).map((f) => [`${fkey(f)}|${f.isin}`, f]))
+      const bySym = new Map(fileRows.filter((f) => f.symbol).map((f) => [`${fkey(f)}|${normSym(f.symbol)}`, f]))
       let matched = 0, kept = 0
       const used = new Set<object>()
       const next: Record<string, PriceEntry> = {}
-      for (const row of rows.filter((x) => x.owner === owner)) {
-        const f = byIsin.get(row.isin) ?? (row.symbol ? bySym.get(normSym(row.symbol)) : undefined)
+      for (const row of rows.filter((x) => ownerCol || x.owner === picked)) {
+        const o = ownerCol ? row.owner : ''
+        const f = byIsin.get(`${o}|${row.isin}`) ?? (row.symbol ? bySym.get(`${o}|${normSym(row.symbol)}`) : undefined)
         if (!f) continue
         used.add(f)
         if (priceOf(state.prices[row.key]?.text) != null) { kept++; continue }
@@ -199,7 +225,7 @@ export function ReviewTab({ res, members, sel, state, setState }: {
       setState((s) => ({ ...s, prices: { ...s.prices, ...next } }))
       const unused = fileRows.length - used.size
       toast.success(
-        `${matched} price${matched === 1 ? '' : 's'} filled from ${body.file}` +
+        `${matched} cost${matched === 1 ? '' : 's'} filled from ${body.file}` +
           (kept ? `; ${kept} already had a cost and were left as they are` : '') +
           (unused ? `; ${unused} file row${unused === 1 ? '' : 's'} not in this statement` : '') +
           (body.skipped ? `; ${body.skipped} row${body.skipped === 1 ? '' : 's'} in the file had no cost per share` : ''),
@@ -297,20 +323,24 @@ export function ReviewTab({ res, members, sel, state, setState }: {
         <div className="card">
           <h2>Cost per share from a file</h2>
           <p className="muted small" style={{ marginTop: 0 }}>
-            A broker holdings export (.xlsx or .csv) with an average price / cost column and an ISIN or symbol column. Costs
-            fill only holdings that have none yet; nothing is guessed.
+            Download the template (this statement's stocks with an empty cost column), fill it and upload it. A broker
+            holdings export (.xlsx or .csv) with an average price / cost column and an ISIN or symbol column works too.
+            Costs fill only holdings that have none yet; nothing is guessed.
           </p>
           {owners.length > 1 && (
             <>
-              <label className="field" htmlFor="rv-owner">Whose file is it?</label>
+              <label className="field" htmlFor="rv-owner">Whose file is it? (not needed for the template)</label>
               <select id="rv-owner" value={costOwner} onChange={(e) => setCostOwner(e.target.value)}>
                 <option value="">Choose a member</option>
                 {owners.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
             </>
           )}
-          <div style={{ marginTop: 10 }}>
-            <button className="btn" disabled={costBusy || (owners.length > 1 && !costOwner)} onClick={() => costRef.current?.click()}>
+          <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button className="btn" disabled={tplBusy || !rows.length} onClick={downloadTemplate}>
+              {tplBusy ? <Loader2 size={15} className="spin" /> : <Download size={15} />} Download template
+            </button>
+            <button className="btn" disabled={costBusy} onClick={() => costRef.current?.click()}>
               {costBusy ? <Loader2 size={15} className="spin" /> : <Upload size={15} />} Upload cost file
             </button>
             <input ref={costRef} type="file" accept=".xlsx,.xlsm,.csv" hidden
