@@ -90,7 +90,7 @@ export default function App() {
       <header className="topbar">
         <div className="topbar-in">
           <Wordmark />
-          <span className="tag">CAS Parser &amp; Equity Advisory</span>
+          <span className="tag">CAS Advisory Platform</span>
           <span className="spacer" />
           <button className="icon-btn" onClick={() => setTheme(dark ? 'light' : 'dark')} aria-label={`Switch to ${dark ? 'light' : 'dark'} mode`}>
             {dark ? <Sun size={18} /> : <Moon size={18} />}

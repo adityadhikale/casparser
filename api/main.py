@@ -1,4 +1,4 @@
-"""CREST CAS Parser API.
+"""CREST CAS Advisory Platform API.
 
 Parsing is in-memory. When Azure Blob is configured (see ``blob_store``), the
 uploaded PDFs are archived there; passwords and generated reports are not.
@@ -47,7 +47,7 @@ print(
 MAX_PDF = 25 * 1024 * 1024
 MAX_XLSX = 10 * 1024 * 1024
 
-app = FastAPI(title="CREST CAS Parser")
+app = FastAPI(title="CREST CAS Advisory Platform")
 
 
 @app.get("/api/advisory/status")
