@@ -6,21 +6,23 @@
 
 **CASParser** is a comprehensive Python parser and portfolio analysis toolkit for Consolidated Account Statement (CAS) PDF files issued by **CDSL**, **NSDL**, **CAMS**, and **KFintech**.
 
-It extracts demat equities, mutual fund folios, bonds, NPS accounts, and transactions into structured **Excel (`.xlsx`)**, **CSV**, and **JSON** formats.
+It extracts demat equities, mutual fund folios, bonds, alternate investment funds (AIFs), NPS accounts, and transactions into structured **Excel (`.xlsx`)**, **CSV**, and **JSON** formats.
+
+The web app also makes the CREST **Portfolio Excel** and **quarterly review deck** (PowerPoint) from the equities in a parsed CAS: upload the CAS once, add the cost per share of each stock, and download both.
 
 ---
 
 ## Key Features
 
 - **Multi-Source CAS Support**:
-  - **CDSL & NSDL**: Consolidated Demat accounts, equities, mutual fund holdings, corporate/government bonds, and NPS.
+  - **CDSL & NSDL**: Consolidated Demat accounts, equities, mutual fund holdings, corporate/government bonds, AIFs (NSDL "Alternate Investment Fund (A)" section), and NPS.
   - **CAMS & KFintech**: Detailed transactions and summary mutual fund folios.
 - **Automated Excel (`.xlsx`) Export**:
   - **`CAS_Report_Combined` Sheet**: Full multi-section report (Investor Info, Category Summary, Mutual Funds, Transactions, Demat Holdings, Metadata).
-  - **`Demat Holdings` Sheet**: Clean, formatted spreadsheet of all equity shares and bonds.
+  - **`Demat Holdings` Sheet**: Clean, formatted spreadsheet of all equity shares, bonds and AIFs (Category column: `equities`, `bonds`, `aif`).
   - **`Mutual Funds` Sheet**: Full portfolio breakdown with AMC names, folios, units, NAV, cost, and P&L.
   - **`Transactions` Sheet**: Chronological SIP and investment transactions with units, NAV, and stamp duty.
-  - **`Investor & Summary` Sheet**: Investor KYC information and asset class totals.
+  - **`Investor & Summary` Sheet**: Investor KYC information and asset class totals (Demat, AIF, Insurance, Mutual Funds, NPS).
 - **Standard Stacked CSV**: Matches the original multi-section web export format.
 - **OpenXML Sanitization**: Automatic cleanup of non-printable control characters from PDF streams to guarantee error-free Excel generation.
 - **Batch Processing**: Drop PDFs directly into `input/` and get generated reports in `output/`.
@@ -80,6 +82,7 @@ A modern full-stack web dashboard that parses CAS statements in real-time, cross
 - **Live Market Feed**: Real-time indicative market strip (Nifty 50, Sensex, Bank Nifty, India VIX, USD/INR, Gold, Brent) with 1-month sparklines, today's P&L, day change %, and 52-week ranges via Yahoo Finance.
 - **Mutual Fund NAVs**: Latest end-of-day NAV, NAV date, day change and current value for each fund, fetched primarily from AMFI via `mftool` (ISIN mapped to AMFI scheme code via `casparser-isin`) with Yahoo Finance as fallback. Shown in the Live market tab and as extra columns in the Mutual funds tab. Funds do not trade intraday, so these are daily NAVs, not live prices; each row shows its own NAV date.
 - **Interactive Visualizations**: Asset allocation donut chart, advisory distribution bar chart, top holdings chart, and full export capabilities (formatted multi-tab Excel, CSV, JSON).
+- **Portfolio review (Excel and deck)**: the **Make portfolio deck** button (top of the overview) opens the Portfolio review tab, which makes the CREST Portfolio Excel and review deck from the statement's equities. See [Portfolio review](#portfolio-review-excel-and-deck).
 
 ### Running Locally
 
@@ -99,6 +102,8 @@ This starts the backend and automatically opens `http://127.0.0.1:8000`.
 python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
 ```
 Open `http://127.0.0.1:8000` in your web browser.
+
+The server reads `.env` and the code only when it starts. After pulling new code or editing `.env`, stop it (Ctrl+C) and start it again; a stale server answers new routes with "Method Not Allowed". While developing, add `--reload` to restart it on every code change.
 
 #### Building the Frontend (Vite)
 If you make frontend changes inside `web/`:
@@ -138,7 +143,19 @@ docker run -p 8000:8000   -e AZURE_STORAGE_CONNECTION_STRING="<connection string
 
 ### Portfolio review (Excel and deck)
 
-The CREST portfolio review generator lives in `review/` (its `crest` package, config and public templates) and is served under `/api/review/*`. It turns equity holdings from a CAS, with the average prices entered for them, into the Portfolio Excel and the quarterly review deck (PowerPoint only for now).
+The CREST portfolio review generator lives in `review/` (its `crest` package, config and public templates) and is served under `/api/review/*`. It turns equity holdings from a CAS, with the cost per share entered for each, into the Portfolio Excel and the quarterly review deck (PowerPoint only for now). Only demat equities are used; mutual funds, bonds, AIFs and NPS are not part of the review yet.
+
+**Why a cost per share is needed.** A CDSL or NSDL CAS gives each share's ISIN, name, quantity and market price on the statement date, but never what was paid for it. The Excel and deck need that cost for invested value, unrealised P&L and return. (The `cost` column in the parser's own Excel belongs to mutual funds: the total amount invested in a scheme, as printed in the CAS.)
+
+**How to use it**
+
+1. Upload the CAS and click **Parse statement**, then **Make portfolio deck**.
+2. Check the client name and the as-on date (taken from the statement).
+3. Click **Download template**: an `.xlsx` with the statement's stocks (ISIN, Symbol, Company Name, Quantity, and Owner in the family view) and an empty yellow **Cost per share (₹)** column.
+4. Fill only that column, then **Upload cost file**. Costs fill the holdings that have none yet; an empty cell is skipped and the stock stays marked *Required*. Costs can also be typed straight into the table.
+5. Untick any holding to leave out, then click **Portfolio Excel** or **Review deck (with Excel)**, and download the files when the run finishes.
+
+A broker holdings export (`.xlsx`, `.xlsm` or `.csv`) works as the cost file too, if it has an ISIN or symbol column and a cost column headed e.g. *Average price*, *Avg. cost*, *Cost per share*, *Cost price*, *Buy price* or *Purchase price* (per share, not the total). For a broker file in the family view, choose whose file it is first; the template needs no choice because it has an Owner column.
 
 | Variable | Purpose |
 |---|---|
@@ -150,7 +167,7 @@ The CREST portfolio review generator lives in `review/` (its `crest` package, co
 
 - Nothing from a client's statement is kept: each run works in a temporary folder that is deleted when its files expire. Only per-stock AI caches and Universal Sheet snapshots (no client data) are kept under `review/runs/`.
 - Runs are made one at a time, because a run can write AI-filled values back to the Universal Sheet.
-- Average prices are never assumed: a holding without one is rejected with a message naming it.
+- Costs are never assumed: a ticked holding without a cost per share is rejected with a message naming it.
 - The deck template, the Universal Sheet, Google keys and `review/runs/` are gitignored. Never commit them.
 
 **In production (Crest domain):** enter these in the hosting platform's settings; there is no `.env` there.
@@ -166,7 +183,7 @@ The CREST portfolio review generator lives in `review/` (its `crest` package, co
 4. Run one instance and one process (no `--workers`, no scale-out): runs are queued in memory, one at a time, and a run's files live on that instance until they expire.
 5. A restart empties `review/runs/` (AI caches and Universal Sheet snapshots, no client data); the next runs rebuild it.
 
-Locally, a relative `GOOGLE_CREDENTIALS_FILE` (e.g. `secrets/google-service-account.json`) is read from inside `review/`.
+Locally, a relative `GOOGLE_CREDENTIALS_FILE` (e.g. `secrets/google-service-account.json`) is read from inside `review/`; an absolute path (e.g. the key in the generator's own `secrets/` folder) is used as it is.
 
 ---
 
@@ -374,10 +391,10 @@ casparser path/to/statement.pdf -p "PASSWORD" --gains-112a ask -o output.csv
 | Sheet Name | Content |
 |---|---|
 | **`CAS_Report_Combined`** | Complete consolidated statement with formatted tables for Investor KYC, Portfolio Summary, Mutual Funds, Transactions, and Demat Holdings. |
-| **`Demat Holdings`** | DP ID, Client ID, BO ID, Company Name, ISIN, Category, Shares, and Closing Value. |
-| **`Mutual Funds`** | Folio Number, AMC Name, Scheme Name, ISIN, Units, NAV, Valuation, Cost, and Absolute/Percentage Gains. |
+| **`Demat Holdings`** | DP ID, Client ID, BO ID, Company Name, ISIN, Category (`equities`, `bonds`, `aif`), Shares, and Closing Value. No cost: a CAS does not print a purchase cost for shares. |
+| **`Mutual Funds`** | Folio Number, AMC Name, Scheme Name, ISIN, Type (fund category from the ISIN database: `EQUITY` = equity fund, `DEBT` = debt fund, blank when unknown), Units, NAV, Valuation, Cost (total invested), and Absolute/Percentage Gains. |
 | **`Transactions`** | Date, Folio, Scheme, Type (SIP/Purchase), Units, Price, Stamp Duty, and Running Balance. |
-| **`Investor & Summary`** | Name, PAN, Address, Pincode, Statement Dates, and Asset Breakdown. |
+| **`Investor & Summary`** | Name, PAN, Address, Pincode, Statement Dates, and Asset Breakdown (Demat, AIF, Insurance, Mutual Funds, NPS). AIF value is shown on its own line, not inside Demat. |
 
 ---
 
