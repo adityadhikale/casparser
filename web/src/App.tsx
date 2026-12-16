@@ -3,7 +3,7 @@ import { useTheme } from 'next-themes'
 import { AnimatePresence, motion } from 'motion/react'
 import { toast } from 'sonner'
 import { Bar, BarChart, Cell, LabelList, Pie, PieChart, XAxis, YAxis } from 'recharts'
-import { AlertCircle, CheckCircle2, FileJson, FileSpreadsheet, FileText, Loader2, Moon, RotateCcw, Sun, UploadCloud } from 'lucide-react'
+import { AlertCircle, CheckCircle2, FileJson, FileSpreadsheet, FileText, Loader2, Moon, Presentation, RotateCcw, Sun, UploadCloud } from 'lucide-react'
 
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
 import { Toaster } from '@/components/ui/sonner'
@@ -179,6 +179,8 @@ function Dashboard({ res, onReset, owners, members, sel, onSel, warnings }: {
 }) {
   const [tab, setTab] = useState('advisory')
   const [review, setReview] = useState<ReviewState>(emptyReview)
+  const tabsRef = useRef<HTMLDivElement>(null)
+  const openReview = () => { setTab('review'); requestAnimationFrame(() => tabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })) }
   const m = useMarket(res)
   const [filter, setFilter] = useState('All')
   const t = res.totals
@@ -279,6 +281,7 @@ function Dashboard({ res, onReset, owners, members, sel, onSel, warnings }: {
           </span>
         </div>
         <span className="spacer" />
+        <button className="btn dark-btn" onClick={openReview}><Presentation size={15} /> Make portfolio deck</button>
         <button className="btn" onClick={onReset}><RotateCcw size={15} /> New statement</button>
       </div>
 
@@ -381,7 +384,7 @@ function Dashboard({ res, onReset, owners, members, sel, onSel, warnings }: {
         <button className="btn" onClick={() => save('JSON', `${base}_parsed.json`, 'application/json', JSON.stringify(res.enriched_json, null, 2))}><FileJson size={16} /> JSON</button>
       </div>
 
-      <div className="tabs" role="tablist">
+      <div className="tabs" role="tablist" ref={tabsRef} style={{ scrollMarginTop: 72 }}>
         {tabs.map(([k, l]) => (
           <button key={k} role="tab" className="tab" aria-selected={tab === k} onClick={() => setTab(k)}>
             {l}

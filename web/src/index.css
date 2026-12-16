@@ -313,3 +313,4 @@ h1, h2, .kpi .v { font-feature-settings: 'ss01'; }
 .review .checks li.fail > b { color: var(--sell); }
 .review .checks li.warn > b { color: var(--hold); }
 .review .sec { display: inline-block; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.btn.dark-btn { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
