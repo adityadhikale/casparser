@@ -363,7 +363,7 @@ def build_export_data(parsed: dict, pdf_path: Optional[Path] = None) -> dict:
                     "registrar": "",
                     "scheme_name": scheme_name,
                     "isin": isin,
-                    "type": mf.get("type") or "EQUITY",
+                    "type": mf.get("type") or "",  # unknown category: blank, never assumed
                     "units": str(units),
                     "nav": str(nav),
                     "value": str(val),
@@ -413,7 +413,7 @@ def build_export_data(parsed: dict, pdf_path: Optional[Path] = None) -> dict:
                     "registrar": scheme.get("rta", ""),
                     "scheme_name": s_name,
                     "isin": isin,
-                    "type": scheme.get("type") or "EQUITY",
+                    "type": scheme.get("type") or "",  # unknown category: blank, never assumed
                     "units": str(units),
                     "nav": str(nav),
                     "value": str(val),
