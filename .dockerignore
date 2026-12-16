@@ -22,3 +22,16 @@ app.py
 run_parser.py
 run_web.bat
 *.md
+# Portfolio review: private CREST files and local run data never go into the image
+review/.env
+review/secrets/
+review/runs/
+review/output/
+review/input/
+review/samples/
+review/templates/universal-sheet.xlsx
+review/templates/backups/
+review/templates/Deck_-_template.pptx
+review/templates/_hosted_deck_template.pptx
+review/tests/
+review/tools/

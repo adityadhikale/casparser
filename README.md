@@ -153,18 +153,20 @@ The CREST portfolio review generator lives in `review/` (its `crest` package, co
 - Average prices are never assumed: a holding without one is rejected with a message naming it.
 - The deck template, the Universal Sheet, Google keys and `review/runs/` are gitignored. Never commit them.
 
-**On the server (Crest domain):**
+**In production (Crest domain):** enter these in the hosting platform's settings; there is no `.env` there.
 
-1. Put the Google service-account key and the deck template on the server, outside the code and outside git. Point `GOOGLE_CREDENTIALS_FILE` and `CREST_DECK_TEMPLATE` to them (absolute paths), or set `GOOGLE_CREDENTIALS_JSON` to the key file's contents. `CREST_DECK_TEMPLATE` may also point to a `.b64` text copy of the template:
+1. `CREST_HOSTED=1` (no LibreOffice: PowerPoint only), `UNIVERSAL_SHEET_ID`, and the `NARRATIVE_*` / `TAVILY_API_KEY` keys.
+2. `GOOGLE_CREDENTIALS_JSON`: the whole contents of the Google service-account key file, so no key file is needed. The service account needs edit access to the Universal Sheet, because runs write AI-filled values back to it.
+3. The deck template is a private file and is never in git or in the image (`.dockerignore`). Make it available as a secret file the platform mounts, and set `CREST_DECK_TEMPLATE` to its path. It may be a `.b64` text copy:
 
    ```powershell
    [Convert]::ToBase64String([IO.File]::ReadAllBytes("review\templates\Deck_-_template.pptx")) | Set-Clipboard
    ```
 
-2. Set `CREST_HOSTED=1` (no LibreOffice: PowerPoint only), `UNIVERSAL_SHEET_ID` and the `NARRATIVE_*` / `TAVILY_API_KEY` keys. The service account needs edit access to the Universal Sheet, because runs write AI-filled values back to it.
-3. Keep one server process (no `--workers`): runs are queued in memory, one at a time.
-4. Keep `review/runs/` on a disk that survives restarts if possible; it holds the AI caches and Universal Sheet snapshots (no client data). A run's files can be downloaded until they expire, as long as the server has not restarted.
-5. A relative `GOOGLE_CREDENTIALS_FILE` (e.g. `secrets/google-service-account.json`) is read from inside `review/`.
+4. Run one instance and one process (no `--workers`, no scale-out): runs are queued in memory, one at a time, and a run's files live on that instance until they expire.
+5. A restart empties `review/runs/` (AI caches and Universal Sheet snapshots, no client data); the next runs rebuild it.
+
+Locally, a relative `GOOGLE_CREDENTIALS_FILE` (e.g. `secrets/google-service-account.json`) is read from inside `review/`.
 
 ---
 
