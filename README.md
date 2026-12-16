@@ -153,6 +153,18 @@ The CREST portfolio review generator lives in `review/` (its `crest` package, co
 - Average prices are never assumed: a holding without one is rejected with a message naming it.
 - The deck template, the Universal Sheet, Google keys and `review/runs/` are gitignored. Never commit them.
 
+**Hosting on Render:**
+
+1. Environment > Secret Files: add `google-service-account.json` (the service-account key) and `Deck_-_template.pptx.b64` (the deck template as base64 text). To copy the template as base64:
+
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("review\templates\Deck_-_template.pptx")) | Set-Clipboard
+   ```
+
+2. Environment: set `UNIVERSAL_SHEET_ID` and the `NARRATIVE_*` / `TAVILY_API_KEY` keys. The service account needs edit access to the Universal Sheet, because runs write AI-filled values back to it.
+3. Keep one server process (no `--workers`): runs are queued in memory, one at a time.
+4. The free plan's disk is wiped on every restart, so the AI caches and Universal Sheet snapshots start empty after a restart. Each run's files can still be downloaded until they expire, as long as the server has not restarted.
+
 ---
 
 ## Quickstart
