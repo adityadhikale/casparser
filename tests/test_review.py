@@ -1,0 +1,243 @@
+"""Portfolio review routes (api/review.py): holdings checks, the job flow and expiry, and one real
+in-memory pipeline run (Step A) against a small local Universal Sheet. No network: no Google, Gemini or
+Tavily keys are used."""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+import openpyxl
+import pytest
+from fastapi.testclient import TestClient
+
+from api import review
+from api.main import app
+
+PipelineError = review.PipelineError
+
+ENV_KEYS = (
+    "NARRATIVE_PROVIDER",
+    "NARRATIVE_API_KEY",
+    "NARRATIVE_MODEL",
+    "UNIVERSAL_SHEET_ID",
+    "GOOGLE_CREDENTIALS_FILE",
+    "GOOGLE_CREDENTIALS_JSON",
+    "TAVILY_API_KEY",
+    "CREST_HOSTED",
+    "CREST_DECK_TEMPLATE",
+)
+RELIANCE, TCS = "INE002A01018", "INE467B01029"
+
+
+def body(**kw) -> dict:
+    b = {
+        "client": "Sample Client",
+        "asof": "30/11/2026",
+        "step": "portfolio",
+        "holdings": [
+            {"isin": RELIANCE, "name": "Reliance", "quantity": 10, "average_price": 1200},
+            {"isin": TCS, "name": "TCS", "quantity": 5, "average_price": 3500},
+        ],
+    }
+    b.update(kw)
+    return b
+
+
+@pytest.fixture(autouse=True)
+def no_keys(monkeypatch):
+    for k in ENV_KEYS:
+        monkeypatch.delenv(k, raising=False)
+
+
+# --------------------------------------------------------------------------- holdings
+def test_holdings_built_and_family_rows_merged_at_weighted_average():
+    b = body(
+        holdings=[
+            {
+                "isin": RELIANCE,
+                "quantity": 10,
+                "average_price": 1000,
+                "owner": "A",
+                "price_source": "typed",
+            },
+            {"isin": RELIANCE, "quantity": 30, "average_price": 1400, "owner": "B"},
+            {"isin": TCS, "symbol": "TCS", "quantity": 5, "average_price": 3500},
+        ]
+    )
+    hf = review.build_holdings_file(review.ReviewIn(**b))
+    assert (hf.client, hf.asof) == ("Sample Client", "30/11/2026")
+    rel = next(h for h in hf.holdings if h.isin == RELIANCE)
+    assert (rel.quantity, rel.avg_price) == (40, 1300)  # (10*1000 + 30*1400) / 40
+    assert rel.source_rows == [5, 6]  # rows in Raw_Holdings
+    assert hf.raw_rows[3] == review.RAW_HEADER
+    assert hf.raw_rows[4] == ["A", RELIANCE, None, None, 10, 1000, "typed"]
+    assert any("merged at the weighted average" in n for n in hf.notes)
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        ({"client": "  "}, "client name is blank"),
+        ({"asof": "2026-11-30"}, "not a date"),
+        ({"holdings": []}, "No holdings"),
+        (
+            {"holdings": [{"isin": RELIANCE, "quantity": 10}]},
+            "average price must be a number above 0",
+        ),
+        ({"holdings": [{"isin": RELIANCE, "quantity": 10, "average_price": 0}]}, "found 0"),
+        ({"holdings": [{"isin": "XYZ", "quantity": 1, "average_price": 1}]}, "is not an ISIN"),
+        ({"holdings": [{"name": "No id", "quantity": 1, "average_price": 1}]}, "no ISIN or symbol"),
+    ],
+)
+def test_holdings_never_filled_in(change, message):
+    with pytest.raises(PipelineError, match=message):
+        review.build_holdings_file(review.ReviewIn(**body(**change)))
+
+
+# --------------------------------------------------------------------------- jobs
+@pytest.fixture
+def client(monkeypatch, tmp_path):
+    seen = {}
+
+    def fake_runner(job, folder, progress):
+        seen["holdings"] = (folder / job["filename"]).read_text(encoding="utf-8")
+        progress("excel")
+        files = folder / "files"
+        files.mkdir()
+        (files / "Sample_Portfolio.xlsx").write_bytes(b"xlsx")
+        (folder / job["filename"]).unlink()
+        return {
+            "status": "PASSED",
+            "client": "Sample Client",
+            "period": "Q2 FY27",
+            "files": [{"kind": "excel", "name": "Sample_Portfolio.xlsx", "size": 4}],
+        }
+
+    jobs = review.ReviewJobs(runner=fake_runner, jobs_dir=tmp_path / "jobs")
+    review.set_jobs(jobs)
+    c = TestClient(app)
+    yield c, jobs, seen
+    review.set_jobs(None)
+
+
+def wait_done(c, jid):
+    for _ in range(100):
+        j = c.get(f"/api/review/jobs/{jid}").json()
+        if j["status"] in ("done", "failed"):
+            return j
+        time.sleep(0.05)
+    raise AssertionError("run did not finish")
+
+
+def test_run_and_download_then_expire(client):
+    c, jobs, seen = client
+    r = c.post("/api/review/jobs", json=body())
+    assert r.status_code == 201, r.text
+    jid = r.json()["id"]
+    j = wait_done(c, jid)
+    assert j["status"] == "done" and j["result"]["files"][0]["name"] == "Sample_Portfolio.xlsx"
+    assert RELIANCE in seen["holdings"]
+    assert not (
+        jobs.jobs.dir / jid / "holdings.json"
+    ).exists()  # the holdings are gone after the run
+    d = c.get(f"/api/review/jobs/{jid}/files/Sample_Portfolio.xlsx")
+    assert d.status_code == 200 and d.content == b"xlsx"
+    assert c.get(f"/api/review/jobs/{jid}/files/other.xlsx").status_code == 404
+    events = c.get(f"/api/review/jobs/{jid}/events")
+    assert '"status": "done"' in events.text
+
+    jobs.keep = 0  # expire now
+    jobs.sweep()
+    assert not (jobs.jobs.dir / jid).exists()
+    assert c.get(f"/api/review/jobs/{jid}").status_code == 404
+
+
+def test_bad_holdings_rejected_before_queueing(client):
+    c, jobs, _ = client
+    bad = body(holdings=[{"isin": RELIANCE, "name": "Reliance", "quantity": 10}])
+    r = c.post("/api/review/jobs", json=bad)
+    assert r.status_code == 422 and "average price" in r.json()["detail"]
+    assert jobs.jobs.list() == []
+
+
+# --------------------------------------------------------------------------- real pipeline, in memory
+def _universal(path: Path) -> Path:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Universal"
+    ws.append(
+        [
+            "Name",
+            "Ticker",
+            "ISIN",
+            "Sector",
+            "Market Cap (Cr)",
+            "CMP",
+            "Views",
+            "Result Line",
+            "Rating",
+            "Sentiment",
+            "Management Commentary",
+            "Q Result Period",
+        ]
+    )
+    ws.append(
+        [
+            "Reliance Industries Ltd",
+            "NSE:RELIANCE",
+            RELIANCE,
+            "Oil & Gas",
+            1900000,
+            1400,
+            "Hold",
+            "Rev +5% YoY; PAT +8% YoY",
+            "Good",
+            "Neutral",
+            "Steady quarter",
+            "Q2 FY27",
+        ]
+    )
+    ws.append(
+        [
+            "Tata Consultancy Services Ltd",
+            "NSE:TCS",
+            TCS,
+            "IT Services",
+            1300000,
+            3600,
+            "Buy",
+            "Rev +6% YoY; PAT +7% YoY",
+            "Good",
+            "Bullish",
+            "Deal wins strong",
+            "Q2 FY27",
+        ]
+    )
+    wb.save(path)
+    return path
+
+
+def test_in_memory_run_keeps_client_files_in_work_dir(tmp_path):
+    from crest.pipeline import run
+
+    hf = review.build_holdings_file(review.ReviewIn(**body()))
+    runs, work = tmp_path / "runs", tmp_path / "job" / "work"
+    res = run(
+        period="Q2FY27",
+        universal=_universal(tmp_path / "uni.xlsx"),
+        holdings=hf,
+        runs_dir=runs,
+        work_dir=work,
+        step="portfolio",
+        render_png=False,
+    )
+    assert res.status.startswith("PASSED"), res.notes
+    assert res.info["holdings_kind"] == "CAS holdings"
+    excel = Path(res.outputs["excel"])
+    assert work in excel.parents
+    wb = openpyxl.load_workbook(excel)
+    raw = [list(r) for r in wb["Raw_Holdings"].iter_rows(values_only=True)]
+    assert raw[3][:6] == review.RAW_HEADER[:6] and raw[4][1] == RELIANCE
+    # client name appears only under the work folder; the runs folder holds the shared snapshot only
+    assert not any("Sample Client" in str(p) for p in runs.rglob("*"))

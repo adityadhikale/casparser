@@ -199,6 +199,11 @@ def market_news(symbols: str = Query("^NSEI", max_length=600)):
     return market.news(syms)
 
 
+# Portfolio review (Excel + deck). Included before the front end's catch-all route below.
+from api.review import router as review_router  # noqa: E402
+
+app.include_router(review_router)
+
 DIST = ROOT / "web" / "dist"
 if DIST.exists():
     app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")

@@ -136,6 +136,23 @@ docker run -p 8000:8000   -e AZURE_STORAGE_CONNECTION_STRING="<connection string
 - Uploads run in the background. If Azure is unreachable, parsing still works and the error is logged.
 - Without the variables (e.g. on Render) nothing is uploaded. Never commit the connection string.
 
+### Portfolio review (Excel and deck)
+
+The CREST portfolio review generator lives in `review/` (its `crest` package, config and public templates) and is served under `/api/review/*`. It turns equity holdings from a CAS, with the average prices entered for them, into the Portfolio Excel and the quarterly review deck (PowerPoint only for now).
+
+| Variable | Purpose |
+|---|---|
+| `REVIEW_KEEP_MINUTES` | How long a finished run's files can be downloaded before they are deleted (default 60). |
+| `CREST_HOSTED=1` | Hosted server: no LibreOffice expected, so no PDF. |
+| `UNIVERSAL_SHEET_ID`, `UNIVERSAL_WORKSHEET`, `GOOGLE_CREDENTIALS_JSON` or `GOOGLE_CREDENTIALS_FILE` | The Universal Sheet (prices, views, results). Without them the local `review/templates/universal-sheet.xlsx` is used. |
+| `CREST_DECK_TEMPLATE` | Path to the private deck template (`.pptx`, or `.b64` text). Default `review/templates/Deck_-_template.pptx`. |
+| `NARRATIVE_PROVIDER`, `NARRATIVE_API_KEY`, `NARRATIVE_MODEL`, `TAVILY_API_KEY` | Optional AI research, ratings and narrative (see `review/.env.example`). |
+
+- Nothing from a client's statement is kept: each run works in a temporary folder that is deleted when its files expire. Only per-stock AI caches and Universal Sheet snapshots (no client data) are kept under `review/runs/`.
+- Runs are made one at a time, because a run can write AI-filled values back to the Universal Sheet.
+- Average prices are never assumed: a holding without one is rejected with a message naming it.
+- The deck template, the Universal Sheet, Google keys and `review/runs/` are gitignored. Never commit them.
+
 ---
 
 ## Quickstart

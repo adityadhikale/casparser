@@ -33,6 +33,7 @@ class Exc:
 class RunResult:
     status: str = "RUNNING"
     run_dir: Path | None = None
+    cache_dir: Path | None = None   # per-period AI caches; default run_dir.parent (runs/<period>)
     checks: list = field(default_factory=list)
     exceptions: list = field(default_factory=list)
     notes: list = field(default_factory=list)
@@ -251,7 +252,7 @@ def _research(res, settings, per, env, uni, matched, step):
     rp = settings.get("rating_provider", "auto")
     rate = step != "portfolio" and (rp == "gemini" or (rp == "auto" and resolve_ai(env)))
     out = ai_research.research(matched=matched, per=per, settings=settings, env=env, step=step, rate=rate,
-                               cache_path=res.run_dir.parent / "ai_research.json", budget=budget,
+                               cache_path=(res.cache_dir or res.run_dir.parent) / "ai_research.json", budget=budget,
                                say=lambda t: print(t, flush=True))
     res.notes += out.notes
     if out.rated:
@@ -388,7 +389,7 @@ def _write_back_to_sheet(res, uni, matched, cache, per):
 def _apply_saved_ai_ratings(res, matched):
     """Apply ratings saved in runs/<period>/ai_ratings.json. -> (cache, stocks needing a rating, items to request)."""
     need = [m for m in matched if not m.uni.is_etf and (not m.uni.rating or not m.uni.sentiment)]
-    cache = RatingCache(res.run_dir.parent / "ai_ratings.json")
+    cache = RatingCache((res.cache_dir or res.run_dir.parent) / "ai_ratings.json")
     cached, todo, _nodata = cache.split(_ai_items(need))
     for m in need:
         if m.uni.key in cached:

@@ -11,7 +11,7 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
-from .holdings import read_template
+from .holdings import HoldingsFile, read_template
 from .portfolio_reader import file_kind, read_portfolio_excel
 from . import validate as V
 from .shared import Ctx, RunResult, prepare
@@ -50,13 +50,16 @@ def read_holdings(path: Path, step: str):
 
 
 def run(*, period, universal, holdings, template=None, narrative=None, runs_dir=None, settings_path=None,
-        render_png=True, publish_dir=None, step="both", progress=None) -> RunResult:
+        render_png=True, publish_dir=None, step="both", progress=None, work_dir=None) -> RunResult:
     """holdings: a filled holdings template, or (step 'deck' only) a Portfolio Excel built by Step A. The client
     name and the as-on date are read from it; prices always come from the Universal Sheet.
     universal: a UniversalSheet (crest/sheet_source.py: Google Sheets with snapshot fallback; pass the same one to
     every run of a batch so all of them use one read), or a path to a local .xlsx.
     progress: optional progress(stage) callback; stages in order: sheet, match, research, excel, check, ai, deck,
-    qa (only those the chosen step uses)."""
+    qa (only those the chosen step uses).
+    holdings may also be a HoldingsFile already built in memory (the CAS Advisory Platform), which is not copied.
+    work_dir: where this run's own folder (inputs, outputs, report, narrative) goes instead of runs_dir; the
+    per-period AI caches and the Universal Sheet snapshots stay under runs_dir."""
     if step not in STEPS:
         raise PipelineError(f"step must be one of {', '.join(STEPS)}, got '{step}'")
     settings = load_json(Path(settings_path) if settings_path else CONFIG_DIR / "settings.json")
@@ -65,25 +68,28 @@ def run(*, period, universal, holdings, template=None, narrative=None, runs_dir=
         if not Path(universal).exists():
             raise PipelineError(f"Input file not found: {universal}")
         universal = UniversalSheet(LocalSheet(universal), runs_dir)
-    holdings = Path(holdings)
+    given = holdings if isinstance(holdings, HoldingsFile) else None
+    holdings = None if given else Path(holdings)
     template = Path(template) if template else None
     if step != "portfolio" and template is None:
         raise PipelineError("The deck template is needed to make the deck.")
-    used = [holdings] + ([template] if step != "portfolio" else [])
+    used = ([holdings] if holdings else []) + ([template] if step != "portfolio" else [])
     for p in used:
         if not p.exists():
             raise PipelineError(f"Input file not found: {p}")
-    hf, kind = read_holdings(holdings, step)
+    hf, kind = (given, "cas") if given else read_holdings(holdings, step)
     res = RunResult()
-    run_dir = _archive_dir(Path(runs_dir) if runs_dir else ROOT / "runs", per.compact, hf.client)
+    runs_base = Path(runs_dir) if runs_dir else ROOT / "runs"
+    run_dir = _archive_dir(Path(work_dir) if work_dir else runs_base, per.compact, hf.client)
     res.run_dir = run_dir
+    res.cache_dir = runs_base / per.compact
     out = run_dir / "outputs"
     for p in used:
         shutil.copy2(p, run_dir / "inputs" / p.name)
     narrative_path = Path(narrative) if narrative else run_dir / "narrative.json"
     res.info.update(step=step, client=hf.client, period=per.label, asof=hf.asof, universal=universal.label,
-                    holdings=holdings.name,
-                    holdings_kind="Portfolio Excel" if kind == "portfolio" else "holdings template",
+                    holdings=holdings.name if holdings else "holdings entered in the CAS Advisory Platform",
+                    holdings_kind={"portfolio": "Portfolio Excel", "cas": "CAS holdings"}.get(kind, "holdings template"),
                     started=datetime.now().strftime("%d/%m/%Y %H:%M:%S"))
     if step != "portfolio":
         res.info.update(template=template.name, narrative_path=str(narrative_path))
