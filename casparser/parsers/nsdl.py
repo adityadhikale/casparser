@@ -494,6 +494,12 @@ def _detect_mode_from_header(
     if re.search(r"\b(IN[EF9][0-9A-Z]{8}\d)\b", block.text(), re.I):
         return None  # has an ISIN → it's a data row
     txt = block.text().lower().replace("\n", " ").replace("\t\t", " ")
+    # "Total Expense Ratio & Commission Paid" table under the MF folios:
+    # its rows carry an ISIN, a fund name and two amounts (commission,
+    # TER %) but are not holdings. A mode with no row parser makes the
+    # loop skip them until the next real table header.
+    if "expense ratio" in txt and ("commission" in txt or "arn" in txt):
+        return "expense_ratio"
     # MF Holdings (F) — must check before the simpler "folio no" guard
     # since this header also carries "ISIN Description" and "Folio No.".
     if "folio no" in txt and ("average" in txt or "total cost" in txt):

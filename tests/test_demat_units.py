@@ -415,6 +415,19 @@ class TestNSDLHelpers:
         # A truly unrecognised row returns None.
         unknown = _block(_cell("Foo"), _cell("Bar"))
         assert nsdl_p._detect_mode_from_header(unknown) is None
+        # The "Total Expense Ratio & Commission Paid" table under the MF
+        # folios is not holdings: its header switches to a mode whose rows
+        # are skipped, so "APR-26 TO SEP-26 <ISIN> ..." lines never become funds.
+        ter = _block(
+            _cell("Period"),
+            _cell("ISIN"),
+            _cell("ISIN Description"),
+            _cell("Total Expense Ratio for Direct Plan (%age)"),
+            _cell("ARN Code"),
+            _cell("Distributor Name"),
+            _cell("Commission Paid to Distributor in"),
+        )
+        assert nsdl_p._detect_mode_from_header(ter) == "expense_ratio"
 
     def test_is_table_header(self):
         # Multiple header keywords + no ISIN → header.
