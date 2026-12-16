@@ -153,3 +153,19 @@ web/dist/
 
 # Internal dev notes (not for version control)
 HANDOFF.md
+
+# ---------------------------------------------------------------------------
+# Portfolio review (review/): client data and private CREST files - never commit
+# ---------------------------------------------------------------------------
+review/runs/
+review/output/
+review/input/
+review/samples/
+review/secrets/
+review/.env
+review/templates/universal-sheet.xlsx
+review/templates/backups/
+review/templates/Deck_-_template.pptx
+review/templates/_hosted_deck_template.pptx
+review/tests/fixtures/universal_sample.xlsx
+review/tests/fixtures/narrative_maneesh.json

@@ -26,6 +26,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY casparser/ ./casparser/
 COPY api/ ./api/
 COPY data/ ./data/
+COPY review/crest/ ./review/crest/
+COPY review/config/ ./review/config/
+COPY review/templates/ ./review/templates/
 COPY service.py market.py excel_exporter.py advisory.py consolidate.py blob_store.py ./
 
 # Copy built frontend from Stage 1

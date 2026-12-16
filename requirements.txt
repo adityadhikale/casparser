@@ -13,3 +13,7 @@ python-multipart>=0.0.9
 yfinance>=0.2.50
 mftool>=3.4
 azure-storage-blob>=12.19
+# Portfolio review (review/). pymupdf deliberately left out (AGPL; only used to render PNGs, off in this app)
+python-pptx>=1.0
+google-auth>=2.20
+requests>=2.31
