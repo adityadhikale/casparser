@@ -98,6 +98,14 @@
     },
     "DematAccount": {
       "properties": {
+        "aifs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/MutualFund"
+          },
+          "title": "Aifs",
+          "type": "array"
+        },
         "balance": {
           "title": "Balance",
           "type": "string"

@@ -262,6 +262,10 @@ class DematAccount(BaseModel):
     equities: List[Equity]
     mutual_funds: List[MutualFund]
     bonds: List[Bond] = []
+    # Alternate Investment Funds (AIF Category I/II/III units held in demat).
+    # Same columns as a summary MF row (ISIN, name, units, NAV, value), kept
+    # apart because they are not mutual funds.
+    aifs: List[MutualFund] = []
 
     @model_validator(mode="before")
     @classmethod

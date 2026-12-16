@@ -142,6 +142,19 @@ def print_nsdl(parsed_data: NSDLCASData):
                     formatINR(bond.value),
                 ]
             )
+        if len(account.aifs) > 0:
+            table_rows.append(["[italic]Alternate Investment Funds[/]"])
+        for aif in account.aifs:
+            running_balance += aif.value
+            table_rows.append(
+                [
+                    aif.name,
+                    aif.isin,
+                    format_number(aif.balance),
+                    formatINR(aif.nav),
+                    formatINR(aif.value),
+                ]
+            )
         if is_close(balance, running_balance, tol=float(balance or 1) * 0.01):
             status = "️✅"
         else:
@@ -191,6 +204,7 @@ def print_nsdl(parsed_data: NSDLCASData):
     mf_demat_total = Decimal(0)
     mf_folio_total = Decimal(0)
     debts_total = Decimal(0)
+    aif_total = Decimal(0)
 
     for account in parsed_data.accounts:
         if account.type == "MF":
@@ -203,6 +217,7 @@ def print_nsdl(parsed_data: NSDLCASData):
             else:
                 equities_total += eq_val
             mf_demat_total += mf_val
+            aif_total += sum(a.value for a in account.aifs)
 
     asset_table = Table.grid(expand=True)
     asset_table.add_column(justify="left", style="bold")
@@ -213,12 +228,16 @@ def print_nsdl(parsed_data: NSDLCASData):
         asset_table.add_row("  Equities (demat)", formatINR(equities_total))
     if mf_demat_total > 0:
         asset_table.add_row("  Mutual Funds (demat)", formatINR(mf_demat_total))
+    if aif_total > 0:
+        asset_table.add_row("  Alternate Investment Funds", formatINR(aif_total))
     if mf_folio_total > 0:
         asset_table.add_row("  Mutual Fund Folios", formatINR(mf_folio_total))
     nps_total = parsed_data.nps.value if parsed_data.nps else Decimal(0)
     if nps_total > 0:
         asset_table.add_row("  National Pension System", formatINR(nps_total))
-    total_all = debts_total + equities_total + mf_demat_total + mf_folio_total + nps_total
+    total_all = (
+        debts_total + equities_total + mf_demat_total + aif_total + mf_folio_total + nps_total
+    )
     asset_table.add_row("  " + "─" * 20, "")
     asset_table.add_row(
         f"  Total Portfolio Value [As of {data['statement_period']['to']}]",

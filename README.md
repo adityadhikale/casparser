@@ -330,6 +330,10 @@ Demat statements return holdings grouped per demat account:
       coupon_frequency: string | null, maturity_date: string | null,
       market_price: decimal | null,
     }[],
+    aifs: {                              // Alternate Investment Funds (NSDL "(A)" section)
+      isin: string, name: string | null,
+      balance: decimal, nav: decimal, value: decimal,
+    }[],
   }[],
   parse_warnings: string[],              // non-fatal demat data-quality warnings
   nps: {                                 // National Pension System, if present (CDSL)

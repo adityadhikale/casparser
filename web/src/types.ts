@@ -3,7 +3,7 @@ export interface Result {
   filename: string
   statement_period: { from?: string; to?: string }
   investor: { name: string; pan: string; details: (string | number)[][] }
-  totals: { total_portfolio_value: number; demat_value: number; mf_value: number; nps_value?: number }
+  totals: { total_portfolio_value: number; demat_value: number; aif_value?: number; mf_value: number; nps_value?: number }
   demat: Row[]
   mf: Row[]
   transactions: Row[]

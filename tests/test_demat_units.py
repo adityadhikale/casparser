@@ -428,6 +428,15 @@ class TestNSDLHelpers:
             _cell("Commission Paid to Distributor in"),
         )
         assert nsdl_p._detect_mode_from_header(ter) == "expense_ratio"
+        # An AIF table has the same columns as a summary MF table; after the
+        # AIF section marker it routes to its own list.
+        assert nsdl_p._detect_mode_from_header(mf_sum, "aif") == "aif_summary"
+        # The AIF heading can carry a stray chart-legend token beside it.
+        aif_marker = _block(_cell("Alternate Investment Fund (A)"), _cell("(F)"))
+        assert nsdl_p._section_marker_kind(aif_marker) == "aif"
+        assert nsdl_p._section_marker_kind(_block(_cell("Alternate Investment Fund (A)"))) == "aif"
+        not_marker = _block(_cell("Alternate Investment Fund (A)"), _cell("3,24,12,177.78"))
+        assert nsdl_p._section_marker_kind(not_marker) is None
 
     def test_is_table_header(self):
         # Multiple header keywords + no ISIN → header.

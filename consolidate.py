@@ -148,7 +148,8 @@ def merge_family(members: list[dict]) -> dict:
     tagged_mf: list[dict] = []
     txns: list[dict] = []
     totals = {
-        k: Decimal(0) for k in ("total_portfolio_value", "demat_value", "mf_value", "nps_value")
+        k: Decimal(0)
+        for k in ("total_portfolio_value", "demat_value", "aif_value", "mf_value", "nps_value")
     }
     nps_count = 0
     for m in members:
@@ -204,10 +205,12 @@ def merge_family(members: list[dict]) -> dict:
         ["Pan", pans],
         ["Members", len(members)],
     ]
+    aif_count = sum(1 for r in demat_rows if r.get("category") == "aif")
     category_table = [
         ["Category", "Value", "Count"],
         ["Total Portfolio Value", str(totals["total_portfolio_value"]), ""],
-        ["Demat", str(totals["demat_value"]), len(demat_rows)],
+        ["Demat", str(totals["demat_value"]), len(demat_rows) - aif_count],
+        ["AIF", str(totals["aif_value"]), aif_count],
         ["Insurance", "0", 0],
         ["Mutual Funds", str(totals["mf_value"]), len(mf_rows)],
         ["Nps", str(totals["nps_value"]), nps_count],

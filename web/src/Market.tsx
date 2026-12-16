@@ -55,8 +55,9 @@ export function useMarket(res: Result): Market {
   useEffect(() => {
     let dead = false
     setState((s) => ({ ...s, loading: true, error: false }))
+    // AIF units are not exchange-listed: no live quote to fetch.
     const hold = (res.demat || [])
-      .filter((d) => d.isin)
+      .filter((d) => d.isin && d.category !== 'aif')
       .map((d) => ({ isin: d.isin, name: d.name, units: num(d.units), ticker: d.advisory_ticker && d.advisory_ticker !== 'N/A' ? d.advisory_ticker : '' }))
     const mfIsins = [...new Set((res.mf || []).map((f) => String(f.isin || '').toUpperCase()).filter(Boolean))]
     ;(async () => {
@@ -187,7 +188,7 @@ export const navFmt = (v: number | null) => (v == null ? '—' : `₹${v.toLocal
 export const dateFmt = (v: string | null) => (v ? new Date(v).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 
 export function MarketTab({ res, m }: { res: Result; m: Market }) {
-  const rows: Row[] = useMemo(() => (res.demat || []).map((d) => {
+  const rows: Row[] = useMemo(() => (res.demat || []).filter((d) => d.category !== 'aif').map((d) => {
     const q = m.quotes?.[d.isin]
     return { ...d, symbol: q?.symbol ?? null, ltp: q?.price ?? null, change_pct: q?.change_pct ?? null, day_pnl: q?.day_pnl ?? null, live_value: q?.live_value ?? null, _q: q }
   }), [res, m.quotes])

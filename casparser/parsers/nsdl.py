@@ -303,6 +303,10 @@ def parse_nsdl(
             mf = _parse_summary_mf_row(b)
             if mf:
                 cur_account.mutual_funds.append(mf)
+        elif cur_mode == "aif_summary":
+            aif = _parse_summary_mf_row(b)
+            if aif:
+                cur_account.aifs.append(aif)
         elif cur_mode == "mfunds_detailed":
             mf = _parse_detailed_mf_row(b)
             if mf:
@@ -520,7 +524,8 @@ def _detect_mode_from_header(
         return "equities_summary"
     # Summary MF table on per-account page.
     if "isin description" in txt and ("nav" in txt or "value in" in txt):
-        return "mfunds_summary"
+        # AIF tables use the same columns; the section marker tells them apart.
+        return "aif_summary" if cur_section == "aif" else "mfunds_summary"
     return None
 
 
@@ -537,6 +542,7 @@ _SECTION_MARKER_MAP = {
     "mutual funds (m)": "mfunds",
     "mutual funds units held with the amc": "mfunds",
     "corporate bonds (c)": "bonds",
+    "alternate investment fund (a)": "aif",
 }
 
 # Markers we recognise as 'a new section starts here' but whose rows
@@ -545,7 +551,6 @@ _SECTION_MARKER_MAP = {
 _UNSUPPORTED_SECTION_MARKERS = frozenset(
     {
         "preference shares (p)",
-        "alternate investment fund (a)",
         "money market instruments (i)",
         "securitised instruments (s)",
         "government securities (g)",
@@ -562,6 +567,14 @@ def _section_marker_kind(block: Block) -> Optional[str]:
     if len(block.cells) > 2:
         return None
     txt = block.text().strip().lower()
+    # The AIF heading can come out with a stray chart-legend token beside it
+    # ("Alternate Investment Fund (A) | (F)"): match on the first cell when
+    # every other cell is only such a "(X)" token.
+    first = block.cells[0].text.strip().lower() if block.cells else ""
+    if first == "alternate investment fund (a)" and all(
+        re.fullmatch(r"\([a-z]{1,3}\)", c.text.strip().lower()) for c in block.cells[1:]
+    ):
+        return "aif"
     if txt in _SECTION_MARKER_MAP:
         return _SECTION_MARKER_MAP[txt]
     if txt in _UNSUPPORTED_SECTION_MARKERS:

@@ -267,6 +267,7 @@ def build_export_data(parsed: dict, pdf_path: Optional[Path] = None) -> dict:
 
     demat_rows = []
     total_demat_value = Decimal(0)
+    total_aif_value = Decimal(0)
 
     for acc in accounts:
         dp_id = acc.get("dp_id") or ""
@@ -319,6 +320,29 @@ def build_export_data(parsed: dict, pdf_path: Optional[Path] = None) -> dict:
                     "category": "bonds",
                     "isin": b.get("isin", ""),
                     "name": clean_excel_value(b.get("name", "")),
+                    "units": str(units),
+                    "value": str(val),
+                }
+            )
+
+        # Alternate Investment Funds held in demat: listed with the demat
+        # holdings (category "aif") but totalled on their own, not as Demat.
+        for a in acc.get("aifs") or []:
+            val = Decimal(str(a.get("value") or 0))
+            units = Decimal(str(a.get("balance") or 0))
+            if units == 0 and val == 0:
+                continue
+            total_aif_value += val
+            demat_rows.append(
+                {
+                    "demat_type": d_type,
+                    "dp_id": dp_id,
+                    "dp_name": dp_name,
+                    "client_id": client_id,
+                    "bo_id": bo_id,
+                    "category": "aif",
+                    "isin": a.get("isin", ""),
+                    "name": clean_excel_value(a.get("name", "")),
                     "units": str(units),
                     "value": str(val),
                 }
@@ -479,7 +503,8 @@ def build_export_data(parsed: dict, pdf_path: Optional[Path] = None) -> dict:
             total_nps_value += v
             nps_count += 1
 
-    total_portfolio_value = total_demat_value + total_mf_value + total_nps_value
+    total_portfolio_value = total_demat_value + total_aif_value + total_mf_value + total_nps_value
+    aif_count = sum(1 for r in demat_rows if r["category"] == "aif")
 
     advisory_data = {}
     if AdvisoryEngine:
@@ -516,7 +541,8 @@ def build_export_data(parsed: dict, pdf_path: Optional[Path] = None) -> dict:
     category_table = [
         ["Category", "Value", "Count"],
         ["Total Portfolio Value", str(total_portfolio_value), ""],
-        ["Demat", str(total_demat_value), len(demat_rows)],
+        ["Demat", str(total_demat_value), len(demat_rows) - aif_count],
+        ["AIF", str(total_aif_value), aif_count],
         ["Insurance", "0", 0],
         ["Mutual Funds", str(total_mf_value), len(mf_rows)],
         ["Nps", str(total_nps_value), nps_count],
@@ -541,6 +567,7 @@ def build_export_data(parsed: dict, pdf_path: Optional[Path] = None) -> dict:
         "totals": {
             "total_portfolio_value": str(total_portfolio_value),
             "demat_value": str(total_demat_value),
+            "aif_value": str(total_aif_value),
             "mf_value": str(total_mf_value),
             "nps_value": str(total_nps_value),
         },
@@ -560,7 +587,14 @@ def build_enriched_json(parsed: dict, export_data: dict) -> dict:
         ),
         "demat_value": totals.get("demat_value", "0"),
         "demat_value_formatted": format_indian_number(totals.get("demat_value", 0), prefix="₹"),
-        "demat_count": len(export_data.get("demat_rows", [])),
+        "demat_count": sum(
+            1 for r in export_data.get("demat_rows", []) if r.get("category") != "aif"
+        ),
+        "aif_value": totals.get("aif_value", "0"),
+        "aif_value_formatted": format_indian_number(totals.get("aif_value", 0), prefix="₹"),
+        "aif_count": sum(
+            1 for r in export_data.get("demat_rows", []) if r.get("category") == "aif"
+        ),
         "mutual_funds_value": totals.get("mf_value", "0"),
         "mutual_funds_value_formatted": format_indian_number(totals.get("mf_value", 0), prefix="₹"),
         "mutual_funds_count": len(export_data.get("mf_rows", [])),

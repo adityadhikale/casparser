@@ -66,3 +66,43 @@ def test_rta_scheme_type_blank_when_unknown():
         ],
     }
     assert _types(parsed) == {"INF000X01CD2": "DEBT", "INF000X01EF3": ""}
+
+
+def test_aifs_listed_apart_from_demat_total():
+    parsed = {
+        "file_type": "NSDL",
+        "accounts": [
+            {
+                "name": "ICICI BANK LIMITED",
+                "type": "NSDL Demat Account",
+                "dp_id": "IN302902",
+                "client_id": "49493745",
+                "equities": [
+                    {
+                        "isin": "INE002A01018",
+                        "name": "Reliance",
+                        "num_shares": "10",
+                        "value": "1000",
+                    }
+                ],
+                "mutual_funds": [],
+                "aifs": [
+                    {
+                        "isin": "INF0UKC22372",
+                        "name": "Singularity Equity Fund I",
+                        "balance": "200",
+                        "nav": "110457.13",
+                        "value": "22091425.60",
+                    }
+                ],
+            }
+        ],
+    }
+    ex = build_export_data(parsed)
+    assert [r["category"] for r in ex["demat_rows"]] == ["equities", "aif"]
+    assert ex["totals"]["demat_value"] == "1000"
+    assert ex["totals"]["aif_value"] == "22091425.60"
+    assert ex["totals"]["total_portfolio_value"] == "22092425.60"
+    cats = {row[0]: row[1:] for row in ex["category_table"][1:]}
+    assert cats["Demat"] == ["1000", 1] and cats["AIF"] == ["22091425.60", 1]
+    assert ex["mf_rows"] == []

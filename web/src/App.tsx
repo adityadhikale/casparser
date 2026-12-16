@@ -184,11 +184,14 @@ function Dashboard({ res, onReset, owners, members, sel, onSel, warnings }: {
   const m = useMarket(res)
   const [filter, setFilter] = useState('All')
   const t = res.totals
-  const rest = t.total_portfolio_value - t.demat_value - t.mf_value
+  const aifValue = t.aif_value ?? 0
+  const aifCount = res.demat.filter((d) => d.category === 'aif').length
+  const rest = t.total_portfolio_value - t.demat_value - aifValue - t.mf_value
   const other = rest > 1 ? rest : 0
   const alloc = [
     { name: 'Demat', value: t.demat_value, fill: '#1e3a8a' },
     { name: 'Mutual Funds', value: t.mf_value, fill: '#60a5fa' },
+    { name: 'AIF', value: aifValue, fill: '#7c3aed' },
     ...(other > 0 ? [{ name: 'Other', value: other, fill: '#cbd5e1' }] : []),
   ].filter((d) => d.value > 0)
   const allocConfig = { value: { label: 'Value' } } satisfies ChartConfig
@@ -199,7 +202,7 @@ function Dashboard({ res, onReset, owners, members, sel, onSel, warnings }: {
   const dist = VIEWS.map((v) => ({ name: v, count: summary[v]?.count ?? 0, value: Number(summary[v]?.value ?? 0) }))
   const allocTotal = alloc.reduce((a, d) => a + d.value, 0) || 1
   const top = [...res.demat]
-    .filter((d) => typeof d.value === 'number' && d.value > 0)
+    .filter((d) => d.category !== 'aif' && typeof d.value === 'number' && d.value > 0)
     .sort((a, b) => b.value - a.value)
     .slice(0, 10)
     .map((d) => ({ name: String(d.name ?? '').split('#')[0].trim().replace(/ (LIMITED|LTD\.?)$/i, ''), value: d.value as number, view: d.advisory_view as string }))
@@ -237,7 +240,7 @@ function Dashboard({ res, onReset, owners, members, sel, onSel, warnings }: {
     { key: 'advisory_ticker', label: 'Ticker' },
     { key: 'units', label: 'Units', numeric: true, render: units },
     { key: 'value', label: 'Value', numeric: true, render: rupee },
-    { key: 'category', label: 'Category' },
+    { key: 'category', label: 'Category', render: (v: string) => (v === 'aif' ? 'AIF' : v) },
     { key: 'isin', label: 'ISIN' },
     { key: 'dp_name', label: 'DP' },
   ]
@@ -308,7 +311,7 @@ function Dashboard({ res, onReset, owners, members, sel, onSel, warnings }: {
 
       <div className="kpis">
         <Kpi label="Total portfolio value" value="" num={t.total_portfolio_value} fmt={rupee} sub={compact(t.total_portfolio_value)} />
-        <Kpi label="Demat holdings" value="" num={t.demat_value} fmt={rupee} sub={`${res.demat.length} items`} />
+        <Kpi label="Demat holdings" value="" num={t.demat_value} fmt={rupee} sub={`${res.demat.length - aifCount} items${aifCount ? ` · ${aifCount} AIF${aifCount === 1 ? '' : 's'} (${compact(aifValue)}) apart` : ''}`} />
         <Kpi label="Mutual funds" value="" num={t.mf_value} fmt={rupee} sub={`${res.mf.length} schemes`} />
         <Kpi label="Today's change" value={m.loading ? '…' : m.dayPnl ? signed(m.dayPnl) : '—'} tone={signCls(m.dayPnl)} sub={m.dayPnlPct != null ? `${pct(m.dayPnlPct)} on live demat equities` : m.loading ? 'Fetching live prices' : 'Live prices unavailable'} />
       </div>
