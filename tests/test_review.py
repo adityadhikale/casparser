@@ -83,7 +83,7 @@ def test_holdings_built_and_family_rows_merged_at_weighted_average():
         ({"holdings": []}, "No holdings"),
         (
             {"holdings": [{"isin": RELIANCE, "quantity": 10}]},
-            "average price must be a number above 0",
+            "cost per share must be a number above 0",
         ),
         ({"holdings": [{"isin": RELIANCE, "quantity": 10, "average_price": 0}]}, "found 0"),
         ({"holdings": [{"isin": "XYZ", "quantity": 1, "average_price": 1}]}, "is not an ISIN"),
@@ -157,7 +157,7 @@ def test_bad_holdings_rejected_before_queueing(client):
     c, jobs, _ = client
     bad = body(holdings=[{"isin": RELIANCE, "name": "Reliance", "quantity": 10}])
     r = c.post("/api/review/jobs", json=bad)
-    assert r.status_code == 422 and "average price" in r.json()["detail"]
+    assert r.status_code == 422 and "cost per share" in r.json()["detail"]
     assert jobs.jobs.list() == []
 
 
@@ -302,3 +302,8 @@ def test_cost_file_csv_by_symbol_and_route(client):
     assert bad.status_code == 422 and "no header row" in bad.json()["detail"]
     pdf = c.post("/api/review/cost-file", files={"file": ("x.pdf", b"%PDF", "application/pdf")})
     assert pdf.status_code == 422
+
+
+def test_cost_file_with_cost_price_heading():
+    out = review.read_cost_file("c.csv", b"ISIN,Qty,Cost Price\nINE002A01018,10,1210\n")
+    assert out["rows"][0]["average_price"] == 1210.0

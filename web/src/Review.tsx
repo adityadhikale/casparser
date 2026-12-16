@@ -161,7 +161,7 @@ export function ReviewTab({ res, members, sel, state, setState }: {
     !client.trim() && 'Enter the client name.',
     !validDmy(asof) && 'Enter the as-on date as dd/mm/yyyy.',
     !included.length && 'Tick at least one holding.',
-    missing.length > 0 && `${missing.length} ticked holding${missing.length === 1 ? ' needs' : 's need'} an average price, or untick ${missing.length === 1 ? 'it' : 'them'}.`,
+    missing.length > 0 && `${missing.length} ticked holding${missing.length === 1 ? ' needs' : 's need'} a cost per share, or untick ${missing.length === 1 ? 'it' : 'them'}.`,
   ].filter(Boolean) as string[]
 
   const setPrice = (key: string, text: string) =>
@@ -200,9 +200,9 @@ export function ReviewTab({ res, members, sel, state, setState }: {
       const unused = fileRows.length - used.size
       toast.success(
         `${matched} price${matched === 1 ? '' : 's'} filled from ${body.file}` +
-          (kept ? `; ${kept} already had a price and were left as they are` : '') +
+          (kept ? `; ${kept} already had a cost and were left as they are` : '') +
           (unused ? `; ${unused} file row${unused === 1 ? '' : 's'} not in this statement` : '') +
-          (body.skipped ? `; ${body.skipped} row${body.skipped === 1 ? '' : 's'} in the file had no average price` : ''),
+          (body.skipped ? `; ${body.skipped} row${body.skipped === 1 ? '' : 's'} in the file had no cost per share` : ''),
       )
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not read the cost file.')
@@ -243,14 +243,14 @@ export function ReviewTab({ res, members, sel, state, setState }: {
     { key: 'quantity', label: 'Quantity', numeric: true, render: units },
     { key: 'value', label: 'Statement value', numeric: true, render: rupee },
     {
-      key: 'price', label: 'Average price (₹)', numeric: true,
+      key: 'price', label: 'Cost per share (₹)', numeric: true,
       render: (_v, r) => {
         const e = state.prices[r.key]
         const bad = !state.excluded[r.key] && priceOf(e?.text) == null
         return (
           <input
             className="price-in" inputMode="decimal" placeholder="Required"
-            aria-label={`Average price for ${r.name}`} aria-invalid={bad && !!e?.text}
+            aria-label={`Cost per share for ${r.name}`} aria-invalid={bad && !!e?.text}
             disabled={!!state.excluded[r.key]}
             value={e?.text ?? ''} onChange={(ev) => setPrice(r.key, ev.target.value)}
           />
@@ -258,7 +258,7 @@ export function ReviewTab({ res, members, sel, state, setState }: {
       },
     },
     {
-      key: 'source', label: 'Price from',
+      key: 'source', label: 'Cost from',
       render: (_v, r) => {
         const e = state.prices[r.key]
         if (state.excluded[r.key]) return <span className="muted">Left out</span>
@@ -290,14 +290,14 @@ export function ReviewTab({ res, members, sel, state, setState }: {
             onChange={(e) => setState((s) => ({ ...s, asof: { ...s.asof, [sel]: e.target.value } }))} />
           <p className="muted small">
             {family
-              ? `Family review: holdings of all ${owners.length} members, the same stock combined at the weighted average price.`
+              ? `Family review: holdings of all ${owners.length} members, the same stock combined at the weighted average cost.`
               : 'Review for this statement only. Choose Family above to make one review for the whole family.'}
           </p>
         </div>
         <div className="card">
-          <h2>Average prices from a file</h2>
+          <h2>Cost per share from a file</h2>
           <p className="muted small" style={{ marginTop: 0 }}>
-            A broker holdings export (.xlsx or .csv) with an average price column and an ISIN or symbol column. Prices
+            A broker holdings export (.xlsx or .csv) with an average price / cost column and an ISIN or symbol column. Costs
             fill only holdings that have none yet; nothing is guessed.
           </p>
           {owners.length > 1 && (

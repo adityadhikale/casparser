@@ -52,8 +52,8 @@ RAW_HEADER = [
     "Symbol",
     "Company Name",
     "Quantity",
-    "Average Price",
-    "Average price source",
+    "Cost per share",
+    "Cost source",
 ]
 
 
@@ -82,7 +82,7 @@ def _label(h: HoldingIn, i: int) -> str:
 
 def build_holdings_file(body: ReviewIn) -> HoldingsFile:
     """The run's holdings, checked as strictly as the holdings template: every row needs an ISIN or a
-    symbol, a quantity above 0 and an average price above 0. Nothing is assumed or filled in. Raises
+    symbol, a quantity above 0 and a cost per share above 0. Nothing is assumed or filled in. Raises
     PipelineError listing every problem. Raw_Holdings in the Excel shows exactly what was submitted."""
     errors: list[str] = []
     client = re.sub(r"\s+", " ", body.client or "").strip()
@@ -116,7 +116,7 @@ def build_holdings_file(body: ReviewIn) -> HoldingsFile:
         if isin and not ISIN_RE.match(isin):
             errors.append(f"{_label(h, i)}: '{isin}' is not an ISIN.")
             ok = False
-        for field, v in (("quantity", h.quantity), ("average price", h.average_price)):
+        for field, v in (("quantity", h.quantity), ("cost per share", h.average_price)):
             if v is None or v <= 0:
                 errors.append(
                     f"{_label(h, i)}: the {field} must be a number above 0 "
@@ -309,6 +309,7 @@ def download(jid: str, name: str):
 # --------------------------------------------------------------------------- cost file
 MAX_COST_FILE = 10 * 1024 * 1024
 _QTY_EXACT = {"qty", "quantity", "quantity available", "total quantity", "net qty", "total qty"}
+_COST = {"cost per share", "cost price", "buy price", "purchase price", "unit cost", "cost"}
 _SYMBOL = {
     "symbol",
     "trading symbol",
@@ -338,7 +339,9 @@ def _cost_columns(header: list) -> dict[str, int]:
             col["isin"] = i
         elif v in _SYMBOL and "symbol" not in col:
             col["symbol"] = i
-        elif ("avg" in v.split() or "average" in v.split()) and "average_price" not in col:
+        elif (
+            "avg" in v.split() or "average" in v.split() or v in _COST
+        ) and "average_price" not in col:
             col["average_price"] = i
         elif v in _QTY_EXACT and "quantity" not in col:
             col["quantity"] = i
@@ -374,7 +377,7 @@ def _sheet_rows(name: str, data: bytes) -> list[list]:
 
 def read_cost_file(name: str, data: bytes) -> dict:
     """A broker holdings / cost file -> {rows: [{isin, symbol, name, quantity, average_price}], ...}.
-    Rows without an average price above 0 are skipped and counted, never filled in."""
+    Rows without a cost per share above 0 are skipped and counted, never filled in."""
     from crest.util import to_number
 
     if not name.lower().endswith((".xlsx", ".xlsm", ".csv")):
@@ -386,7 +389,7 @@ def read_cost_file(name: str, data: bytes) -> dict:
     head = next(((i, c) for i, r in enumerate(rows[:30]) if (c := _cost_columns(r))), None)
     if head is None:
         raise PipelineError(
-            f"{name}: no header row with an average price column and an ISIN or symbol column "
+            f"{name}: no header row with a cost per share (average price) column and an ISIN or symbol column "
             "was found in the first 30 rows."
         )
     start, col = head
